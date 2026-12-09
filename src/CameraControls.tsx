@@ -1,7 +1,6 @@
 import { Hand, Orbit, RotateCcw } from "lucide-react";
-import { defaultReliefPitch } from "./relief";
 import styles from "./studio.module.css";
-import type { Camera } from "./useBuildingView";
+import { type Camera, homeCamera } from "./useBuildingView";
 
 type Props = {
   camera: Camera;
@@ -9,10 +8,6 @@ type Props = {
   orbiting: boolean;
   setOrbiting: (orbiting: boolean) => void;
   setDragging: (value: boolean) => void;
-};
-export const homeCamera: Camera = {
-  bearing: 0,
-  pitch: Math.round(defaultReliefPitch),
 };
 export function CameraControls({
   camera,

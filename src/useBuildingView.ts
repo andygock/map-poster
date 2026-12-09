@@ -2,12 +2,16 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { startActivity } from "./ActivityStatus";
 import type { City } from "./maps";
 import type { Theme } from "./palette";
-import { type ReliefOptions, renderRelief } from "./relief";
+import { defaultReliefPitch, type ReliefOptions, renderRelief } from "./relief";
 
 export const reliefHomeWidth = 950;
 export const narrowestRelief = 180;
 export const widestRelief = 3500;
 export type Camera = { bearing: number; pitch: number };
+export const homeCamera: Camera = {
+  bearing: 0,
+  pitch: Math.round(defaultReliefPitch),
+};
 type Scene = ReliefOptions & { key: string; cityId: string; city: string };
 type Proof = {
   scene: Scene;

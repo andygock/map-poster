@@ -274,6 +274,8 @@ function materials(theme: Theme) {
   const darkWall = mix(roof, theme.ink, 0.62);
   return {
     land: theme.land,
+    constructionLine: theme.constructionLine,
+    roofLine: theme.ink,
     water: theme.water,
     parks: theme.parks,
     lanes: mix(theme.minor, theme.paper, 0.47),
@@ -521,6 +523,38 @@ function buildingSvg(
   return `${sides}<path d="${roofs.join("")}" fill="${colours.roof}"/>${roofEdges}`;
 }
 
+function constructionSvg(
+  footprint: Footprint,
+  ground: Ground,
+  extent: number,
+  top: number,
+  base: number,
+  line: string,
+  roofLine: string,
+) {
+  let roofs = "";
+  let bases = "";
+  let uprights = "";
+  const raised = top - base > 0.5;
+  for (const [start, end] of footprint.edges) {
+    const a = ground(start);
+    const b = ground(end);
+    roofs += path([offset(a, 0, -top), offset(b, 0, -top)], false);
+    if (!raised) continue;
+    bases += path([offset(a, 0, -base), offset(b, 0, -base)], false);
+    // A tile cut is not a building corner. Extend real uprights slightly
+    // beyond tall roofs to leave a draughtsperson's witness mark.
+    if (start.x > 0 && start.x < extent && start.y > 0 && start.y < extent) {
+      const extension = Math.min(1.8, (top - base) * 0.07);
+      uprights += `M${number(a.x)} ${number(a.y - base)}V${number(a.y - top - extension)}`;
+    }
+  }
+  const frame = raised
+    ? `<path d="${bases}" stroke-dasharray="2.4 1.6" opacity=".65"/><path d="${uprights}"/>`
+    : "";
+  return `<g fill="none" stroke="${line}" stroke-width=".48">${frame}<path d="${roofs}" stroke="${roofLine}" stroke-width=".75" stroke-linecap="round"/></g>`;
+}
+
 function addBuildings(
   tile: VectorTile,
   position: TilePosition,
@@ -551,6 +585,7 @@ function addBuildings(
         frame.height,
       );
     const castsShadow = (bounds: Bounds) =>
+      !colours.constructionLine &&
       Math.hypot(dx, dy) >= (frame.draft ? 2 : 0.85) &&
       intersects(
         {
@@ -582,27 +617,55 @@ function addBuildings(
       ];
       if (shadow) shadows.push(shadowPath(rings, dx, dy, minHeight / metres));
       if (visible) {
-        const edges = footprint.edges.map(
-          ([a, b]): Edge => [ground(a), ground(b)],
-        );
         buildings.push({
           // Along the same sight line, a footprint lower in camera space is closer.
           depth: outlineBounds.bottom,
           elevation: metres,
-          svg: buildingSvg(
-            rings,
-            edges,
-            top,
-            base,
-            colours,
-            !frame.draft && frame.unitsPerMetre >= 0.55,
-            frame.view,
-          ),
+          svg: colours.constructionLine
+            ? constructionSvg(
+                footprint,
+                ground,
+                layer.extent,
+                top,
+                base,
+                colours.constructionLine,
+                colours.roofLine,
+              )
+            : buildingSvg(
+                rings,
+                footprint.edges.map(([a, b]): Edge => [ground(a), ground(b)]),
+                top,
+                base,
+                colours,
+                !frame.draft && frame.unitsPerMetre >= 0.55,
+                frame.view,
+              ),
           raised: top > base,
         });
       }
     }
   }
+}
+
+function draftingGrid(frame: Frame, line: string) {
+  // Space the ruling in ground metres and anchor it to the tile grid so it
+  // foreshortens, pans and rotates with the drawing.
+  const metres =
+    frame.unitsPerMetre >= 1.5 ? 10 : frame.unitsPerMetre >= 0.6 ? 25 : 50;
+  const step = metres * frame.unitsPerMetre;
+  const major = 5 * step;
+  const tileWidth = frame.metresPerTile * frame.unitsPerMetre;
+  const x = (frame.centreX * tileWidth) % major;
+  const y = (frame.centreY * tileWidth) % major;
+  const { east, south, ground } = frame.view;
+  const tx = width / 2 - east * x - south * y;
+  const ty = frame.height / 2 + (south * x - east * y) * ground;
+  const minorLines = [1, 2, 3, 4]
+    .map(
+      (i) => `M${number(i * step)} 0v${major}M0 ${number(i * step)}h${major}`,
+    )
+    .join("");
+  return `<defs><pattern id="cyanotype-grid" patternUnits="userSpaceOnUse" width="${major}" height="${major}" patternTransform="matrix(${east} ${-south * ground} ${south} ${east * ground} ${tx} ${ty})"><g fill="none" stroke="${line}"><path d="${minorLines}" stroke-width=".5" opacity=".18"/><path d="M0 ${major}V0H${major}" stroke-width="1.6" opacity=".28"/></g></pattern></defs><rect width="${width}" height="${frame.height}" fill="url(#cyanotype-grid)"/>`;
 }
 
 export async function buildRelief(
@@ -642,7 +705,10 @@ export async function buildRelief(
   }
 
   const roadWidth = Math.max(1.2, Math.min(9, frame.unitsPerMetre * 6));
-  const ground = `<rect width="${width}" height="${frame.height}" fill="${colours.land}"/><path d="${layers.parks.join("")}" fill="${colours.parks}"/><path d="${layers.water.join("")}" fill="${colours.water}"/><g fill="none" stroke-linecap="round" stroke-linejoin="round" transform="scale(1 ${frame.view.ground})"><path d="${layers.lanes.join("")}" stroke="${colours.lanes}" stroke-width="${number(roadWidth * 0.47)}"/><path d="${layers.streets.join("")}" stroke="${colours.streets}" stroke-width="${number(roadWidth * 0.73)}"/><path d="${layers.arteries.join("")}" stroke="${colours.arteries}" stroke-width="${number(roadWidth)}"/></g>`;
+  const grid = colours.constructionLine
+    ? draftingGrid(frame, colours.constructionLine)
+    : "";
+  const ground = `<rect width="${width}" height="${frame.height}" fill="${colours.land}"/>${grid}<path d="${layers.parks.join("")}" fill="${colours.parks}"/><path d="${layers.water.join("")}" fill="${colours.water}"/><g fill="none" stroke-linecap="round" stroke-linejoin="round" transform="scale(1 ${frame.view.ground})"><path d="${layers.lanes.join("")}" stroke="${colours.lanes}" stroke-width="${number(roadWidth * 0.47)}"/><path d="${layers.streets.join("")}" stroke="${colours.streets}" stroke-width="${number(roadWidth * 0.73)}"/><path d="${layers.arteries.join("")}" stroke="${colours.arteries}" stroke-width="${number(roadWidth)}"/></g>`;
   const softShadow = frame.draft
     ? ""
     : `<use href="#relief-shadow" transform="translate(${number(frame.shadow.x * 2)} ${number(frame.shadow.y * 2)})" opacity=".065"/>`;

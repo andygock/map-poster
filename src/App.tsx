@@ -1,7 +1,8 @@
-import { artworkBox, printPalette, type Template } from "./artwork";
+import { artworkBox, printPalette } from "./artwork";
 import { setPrintResolution } from "./printResolution";
 import { reliefPan } from "./relief";
 import {
+  homeCamera,
   narrowestRelief,
   reliefHomeWidth,
   useBuildingView,
@@ -24,36 +25,48 @@ import {
   Scan,
   X,
 } from "lucide-react";
-import { useCallback, useRef, useState } from "react";
+import { type SetStateAction, useCallback, useRef, useState } from "react";
 import { ActivityStatus, startActivity } from "./ActivityStatus";
-import { CameraControls, homeCamera } from "./CameraControls";
+import { CameraControls } from "./CameraControls";
 import { CityPicker } from "./CityPicker";
 import { MapGestures } from "./MapGestures";
-import { cities, mapWidthMetres } from "./maps";
+import { mapWidthMetres } from "./maps";
+import { homeView, type MapView, maximumZoom, minimumZoom } from "./mapView";
 import { coordinates, Poster } from "./Poster";
 import { formats, themes } from "./palette";
+import { defaultPoster, maximumTitleLength } from "./posterConfig";
 import styles from "./studio.module.css";
 import { TemplatePicker } from "./TemplatePicker";
-import { maximumZoom, minimumZoom, useMapFrame } from "./useMapFrame";
+import { useMapFrame } from "./useMapFrame";
+import { usePosterConfig } from "./usePosterConfig";
 import { useRasterProof } from "./useRasterProof";
 
 export default function App() {
-  const [city, setCity] = useState(cities[0]),
-    [theme, setTheme] = useState(0),
-    [format, setFormat] = useState(0);
-  const [template, setTemplate] = useState<Template>("Gallery");
-  const [landscape, setLandscape] = useState(false),
-    [camera, setCamera] = useState(homeCamera),
-    [orbiting, setOrbiting] = useState(true);
-  const [angled, setAngled] = useState(false);
-  const [reliefWidth, setReliefWidth] = useState(reliefHomeWidth);
-  const frame = useMapFrame(city, !angled);
+  const [dragging, setDragging] = useState(false);
+  const { config, setConfig, setField } = usePosterConfig(dragging);
+  const {
+    city,
+    theme,
+    format,
+    template,
+    landscape,
+    camera,
+    orbiting,
+    angled,
+    reliefWidth,
+    view,
+    caption,
+    filetype,
+  } = config;
+  const setView = useCallback(
+    (next: SetStateAction<MapView>) => setField("view", next),
+    [setField],
+  );
+  const frame = useMapFrame(city, view, setView, dragging, !angled);
   const data = frame.geometry,
     zoom = frame.zoom;
-  const [filetype, setFiletype] = useState("PNG"),
-    [busy, setBusy] = useState(false),
+  const [busy, setBusy] = useState(false),
     [exportError, setExportError] = useState(false);
-  const [caption, setCaption] = useState("");
   const svgRef = useRef<SVGSVGElement>(null),
     dialog = useRef<HTMLDialogElement>(null);
   const t = printPalette(themes[theme], template),
@@ -80,15 +93,15 @@ export default function App() {
     aspect,
     t,
     camera,
-    frame.dragging,
+    dragging,
   );
   const ready = angled ? buildings.ready : frame.ready;
   const zoomRelief = useCallback(
     (factor: number) =>
-      setReliefWidth((v) =>
+      setField("reliefWidth", (v) =>
         Math.max(narrowestRelief, Math.min(widestRelief, v / factor)),
       ),
-    [],
+    [setField],
   );
   const zoomBy = angled ? zoomRelief : frame.zoomBy;
   function pan(dx: number, dy: number) {
@@ -105,27 +118,22 @@ export default function App() {
     frame.pan(ground.x * ratio, ground.y * ratio);
   }
   function orbit(dx: number, dy: number) {
-    setCamera((v) => ({
+    setField("camera", (v) => ({
       bearing: (((v.bearing + dx * 0.31) % 360) + 360) % 360,
       pitch: Math.max(15, Math.min(70, v.pitch + dy * 0.21)),
     }));
   }
   function fit() {
-    frame.reset();
-    setReliefWidth(reliefHomeWidth);
-    setCamera(homeCamera);
+    setConfig((current) => ({
+      ...current,
+      view: homeView,
+      reliefWidth: reliefHomeWidth,
+      camera: homeCamera,
+    }));
   }
 
   const reset = () => {
-    setTemplate("Gallery");
-    setCaption("");
-    setCity(cities[0]);
-    setTheme(0);
-    setFormat(0);
-    setLandscape(false);
-    setOrbiting(true);
-    fit();
-    setAngled(false);
+    setConfig((current) => ({ ...defaultPoster, filetype: current.filetype }));
   };
   async function download() {
     if (!svgRef.current || !ready) return;
@@ -233,11 +241,16 @@ export default function App() {
             </h2>
             <CityPicker
               city={city}
-              onChange={(next) => {
-                setCity(next);
-                setCaption("");
-                fit();
-              }}
+              onChange={(next) =>
+                setConfig((current) => ({
+                  ...current,
+                  city: next,
+                  caption: "",
+                  view: homeView,
+                  reliefWidth: reliefHomeWidth,
+                  camera: homeCamera,
+                }))
+              }
             />
             <div className={styles.coords}>
               <Crosshair size={12} />
@@ -247,10 +260,10 @@ export default function App() {
           {angled && (
             <CameraControls
               camera={camera}
-              setCamera={setCamera}
+              setCamera={(next) => setField("camera", next)}
               orbiting={orbiting}
-              setOrbiting={setOrbiting}
-              setDragging={frame.setDragging}
+              setOrbiting={(next) => setField("orbiting", next)}
+              setDragging={setDragging}
             />
           )}
           <section>
@@ -264,7 +277,7 @@ export default function App() {
                   className={styles.theme}
                   aria-pressed={i === theme}
                   key={v.name}
-                  onClick={() => setTheme(i)}
+                  onClick={() => setField("theme", i)}
                 >
                   <span className={styles.tile} style={{ background: v.land }}>
                     <svg
@@ -298,6 +311,24 @@ export default function App() {
                         strokeWidth="2.5"
                         fill="none"
                       />
+                      {v.constructionLine && (
+                        <g
+                          fill="none"
+                          stroke={v.constructionLine}
+                          strokeWidth="1.1"
+                        >
+                          <path
+                            d="m34 43 23 8 17-11-23-8z"
+                            strokeDasharray="2 2"
+                          />
+                          <path d="M34 43V17m23 34V25m17 15V14M51 32V6" />
+                          <path
+                            d="m34 19 23 8 17-11-23-8z"
+                            stroke={v.ink}
+                            strokeWidth="1.8"
+                          />
+                        </g>
+                      )}
                     </svg>
                     {i === theme && (
                       <b>
@@ -314,7 +345,10 @@ export default function App() {
             <h2>
               <i>03</i>Poster layout
             </h2>
-            <TemplatePicker value={template} onChange={setTemplate} />
+            <TemplatePicker
+              value={template}
+              onChange={(next) => setField("template", next)}
+            />
           </section>
           <section>
             <h2>
@@ -324,7 +358,7 @@ export default function App() {
               <select
                 aria-label="Print format"
                 value={format}
-                onChange={(e) => setFormat(Number(e.target.value))}
+                onChange={(e) => setField("format", Number(e.target.value))}
               >
                 {formats.map((f, i) => (
                   <option value={i} key={f.name}>
@@ -341,7 +375,7 @@ export default function App() {
                 <button
                   type="button"
                   aria-pressed={!landscape}
-                  onClick={() => setLandscape(false)}
+                  onClick={() => setField("landscape", false)}
                 >
                   <RectangleVertical size={14} />
                   Portrait
@@ -349,7 +383,7 @@ export default function App() {
                 <button
                   type="button"
                   aria-pressed={landscape}
-                  onClick={() => setLandscape(true)}
+                  onClick={() => setField("landscape", true)}
                 >
                   <RectangleHorizontal size={14} />
                   Landscape
@@ -364,10 +398,10 @@ export default function App() {
             <label>
               Title
               <input
-                maxLength={50}
+                maxLength={maximumTitleLength}
                 placeholder={city.city}
                 value={caption}
-                onChange={(e) => setCaption(e.target.value)}
+                onChange={(e) => setField("caption", e.target.value)}
               />
             </label>
           </details>
@@ -403,14 +437,14 @@ export default function App() {
               <button
                 type="button"
                 aria-pressed={!angled}
-                onClick={() => setAngled(false)}
+                onClick={() => setField("angled", false)}
               >
                 2D
               </button>
               <button
                 type="button"
                 aria-pressed={angled}
-                onClick={() => setAngled(true)}
+                onClick={() => setField("angled", true)}
               >
                 3D
               </button>
@@ -434,7 +468,7 @@ export default function App() {
                   angled={angled}
                   relief={buildings.image}
                   inkScale={inkScale}
-                  raster={frame.dragging ? raster : undefined}
+                  raster={dragging ? raster : undefined}
                   caption={caption.trim() || city.city}
                   city={city}
                   data={data}
@@ -452,7 +486,7 @@ export default function App() {
                   orbiting={angled && orbiting}
                   pan={pan}
                   zoomBy={zoomBy}
-                  setDragging={frame.setDragging}
+                  setDragging={setDragging}
                   height={(600 * size.h) / size.w}
                 />
               </div>
@@ -476,7 +510,7 @@ export default function App() {
                   Retry
                 </button>
               )}
-              <button type="button" onClick={() => setAngled(false)}>
+              <button type="button" onClick={() => setField("angled", false)}>
                 View in 2D
               </button>
             </div>
@@ -553,7 +587,7 @@ export default function App() {
           File format
           <select
             value={filetype}
-            onChange={(e) => setFiletype(e.target.value)}
+            onChange={(e) => setField("filetype", e.target.value)}
           >
             <option value="PNG">PNG image</option>
             <option value="SVG">SVG vector</option>

@@ -59,6 +59,17 @@ export const themes = [
     ink: "#314e6c",
     paper: "#edf0e9",
   },
+  {
+    name: "Cyanotype",
+    land: "#173e65",
+    minor: "#5586a2",
+    main: "#9ac5d1",
+    water: "#0b294b",
+    parks: "#214e70",
+    ink: "#e2f5ef",
+    paper: "#102e50",
+    constructionLine: "#87cdde",
+  },
 ];
 export type Theme = (typeof themes)[number];
 export const formats = [

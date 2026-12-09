@@ -1,27 +1,37 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  type Dispatch,
+  type SetStateAction,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
 import { startActivity } from "./ActivityStatus";
-import { type City, loadMap, type MapGeometry, mapWidthMetres } from "./maps";
+import { type City, loadMap, type MapGeometry } from "./maps";
+import {
+  homeView,
+  limitPanY,
+  type MapView,
+  mapProjection,
+  maximumZoom,
+  minimumZoom,
+} from "./mapView";
 
-const circumference = 40_075_016.686;
-export const minimumZoom = 0.1;
-export const maximumZoom = 8;
-const homeView = { x: 0, y: 0, zoom: 1 };
-type View = typeof homeView;
 type Frame = { x: number; y: number; scale: number };
-type Loaded = Frame & { id: string; geometry: MapGeometry };
+type Loaded = Frame & { city: City; geometry: MapGeometry };
 
-/** Camera offsets use the same Mercator units as the original 1000-wide city map. */
-export function useMapFrame(city: City, enabled = true) {
-  const [view, setView] = useState<View>(homeView);
+export function useMapFrame(
+  city: City,
+  view: MapView,
+  setView: Dispatch<SetStateAction<MapView>>,
+  dragging: boolean,
+  enabled: boolean,
+) {
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
-  const [dragging, setDragging] = useState(false);
-  const baseWidth = mapWidthMetres(city);
-  const latitude = (city.lat * Math.PI) / 180;
-  const unit = baseWidth / (circumference * Math.cos(latitude) * 1000);
-  const originY = (1 - Math.asinh(Math.tan(latitude)) / Math.PI) / 2;
-  const frame = loaded?.id === city.id ? loaded : null;
+  const { baseWidth, latitude, unit, originY } = mapProjection(city);
+  const frame = loaded?.city === city ? loaded : null;
   const target = useMemo(() => {
     const scale = 1 / view.zoom;
     if (
@@ -73,7 +83,7 @@ export function useMapFrame(city: City, enabled = true) {
           task.finish("Map ready", city.city);
           if (!ac.signal.aborted)
             setLoaded({
-              id: city.id,
+              city,
               x: target.x,
               y: target.y,
               scale: 1 / target.zoom,
@@ -99,13 +109,10 @@ export function useMapFrame(city: City, enabled = true) {
       setView((v) => ({
         ...v,
         x: v.x + dx / v.zoom,
-        y: Math.max(
-          (0.002 - originY) / unit,
-          Math.min((0.998 - originY) / unit, v.y + dy / v.zoom),
-        ),
+        y: limitPanY(v.y + dy / v.zoom, originY, unit),
       }));
     },
-    [originY, unit],
+    [originY, unit, setView],
   );
   const zoomBy = useCallback(
     (factor: number) =>
@@ -113,7 +120,7 @@ export function useMapFrame(city: City, enabled = true) {
         ...v,
         zoom: Math.min(maximumZoom, Math.max(minimumZoom, v.zoom * factor)),
       })),
-    [],
+    [setView],
   );
   const scale = frame?.scale ?? 1;
   const width = 1000 / (view.zoom * scale),
@@ -128,11 +135,8 @@ export function useMapFrame(city: City, enabled = true) {
     geometry: frame?.geometry,
     ready: !!frame && !target,
     failed,
-    dragging,
     pan,
     zoomBy,
-    setDragging,
-    reset: () => setView(homeView),
     retry: () => setAttempt((v) => v + 1),
   };
 }
