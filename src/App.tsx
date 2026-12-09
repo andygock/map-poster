@@ -1,4 +1,12 @@
+import { artworkBox, printPalette, type Template } from "./artwork";
 import { setPrintResolution } from "./printResolution";
+import { reliefPan } from "./relief";
+import {
+  narrowestRelief,
+  reliefHomeWidth,
+  useBuildingView,
+  widestRelief,
+} from "./useBuildingView";
 import "@fontsource-variable/inter/wght.css";
 import {
   ArrowDownToLine,
@@ -8,20 +16,24 @@ import {
   Globe2,
   Hand,
   Minus,
+  Orbit,
   Plus,
+  RectangleHorizontal,
+  RectangleVertical,
   RotateCcw,
   Scan,
   X,
 } from "lucide-react";
-import { useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { ActivityStatus, startActivity } from "./ActivityStatus";
-
+import { CameraControls, homeCamera } from "./CameraControls";
 import { CityPicker } from "./CityPicker";
 import { MapGestures } from "./MapGestures";
-import { cities } from "./maps";
+import { cities, mapWidthMetres } from "./maps";
 import { coordinates, Poster } from "./Poster";
 import { formats, themes } from "./palette";
 import styles from "./studio.module.css";
+import { TemplatePicker } from "./TemplatePicker";
 import { maximumZoom, minimumZoom, useMapFrame } from "./useMapFrame";
 import { useRasterProof } from "./useRasterProof";
 
@@ -29,7 +41,13 @@ export default function App() {
   const [city, setCity] = useState(cities[0]),
     [theme, setTheme] = useState(0),
     [format, setFormat] = useState(0);
-  const frame = useMapFrame(city);
+  const [template, setTemplate] = useState<Template>("Gallery");
+  const [landscape, setLandscape] = useState(false),
+    [camera, setCamera] = useState(homeCamera),
+    [orbiting, setOrbiting] = useState(true);
+  const [angled, setAngled] = useState(false);
+  const [reliefWidth, setReliefWidth] = useState(reliefHomeWidth);
+  const frame = useMapFrame(city, !angled);
   const data = frame.geometry,
     zoom = frame.zoom;
   const [filetype, setFiletype] = useState("PNG"),
@@ -38,18 +56,79 @@ export default function App() {
   const [caption, setCaption] = useState("");
   const svgRef = useRef<SVGSVGElement>(null),
     dialog = useRef<HTMLDialogElement>(null);
-  const t = themes[theme],
-    size = formats[format];
-  const raster = useRasterProof(data, t);
+  const t = printPalette(themes[theme], template),
+    stock = formats[format],
+    size = landscape ? { ...stock, w: stock.h, h: stock.w } : stock;
+  const orientation =
+    size.w === size.h ? "Square" : size.w > size.h ? "Landscape" : "Portrait";
+  const box = artworkBox((600 * size.h) / size.w, template);
+  // Convert sheet-space ink widths into the currently loaded geometry's units.
+  // Increase separation gently at street level, where fewer roads share the sheet.
+  const closeDetail = Math.max(1, zoom ** 0.24);
+  const inkScale =
+    closeDetail *
+    Math.min(
+      frame.geometryWidth / box.width,
+      (frame.geometryWidth * 0.8) / box.height,
+    );
+  const raster = useRasterProof(angled ? undefined : data, t, inkScale);
+  const aspect = box.width / box.height;
+  const buildings = useBuildingView(
+    angled,
+    frame.centre,
+    reliefWidth,
+    aspect,
+    t,
+    camera,
+    frame.dragging,
+  );
+  const ready = angled ? buildings.ready : frame.ready;
+  const zoomRelief = useCallback(
+    (factor: number) =>
+      setReliefWidth((v) =>
+        Math.max(narrowestRelief, Math.min(widestRelief, v / factor)),
+      ),
+    [],
+  );
+  const zoomBy = angled ? zoomRelief : frame.zoomBy;
+  function pan(dx: number, dy: number) {
+    if (!angled) {
+      frame.pan(dx, dy);
+      return;
+    }
+    const ratio =
+      ((reliefWidth / mapWidthMetres(city)) *
+        zoom *
+        Math.cos((city.lat * Math.PI) / 180)) /
+      Math.cos((frame.centre.lat * Math.PI) / 180);
+    const ground = reliefPan(dx, dy, camera.bearing, camera.pitch);
+    frame.pan(ground.x * ratio, ground.y * ratio);
+  }
+  function orbit(dx: number, dy: number) {
+    setCamera((v) => ({
+      bearing: (((v.bearing + dx * 0.31) % 360) + 360) % 360,
+      pitch: Math.max(15, Math.min(70, v.pitch + dy * 0.21)),
+    }));
+  }
+  function fit() {
+    frame.reset();
+    setReliefWidth(reliefHomeWidth);
+    setCamera(homeCamera);
+  }
+
   const reset = () => {
+    setTemplate("Gallery");
     setCaption("");
     setCity(cities[0]);
     setTheme(0);
     setFormat(0);
-    frame.reset();
+    setLandscape(false);
+    setOrbiting(true);
+    fit();
+    setAngled(false);
   };
   async function download() {
-    if (!svgRef.current) return;
+    if (!svgRef.current || !ready) return;
     setBusy(true);
     setExportError(false);
     const task = startActivity(
@@ -61,6 +140,16 @@ export default function App() {
       const printable = svgRef.current.cloneNode(true) as SVGSVGElement;
       printable.querySelector("[data-preview-image]")?.remove();
       printable.querySelector("[data-vector-map]")?.removeAttribute("display");
+      if (angled && buildings.svg) {
+        const reliefNode = printable.querySelector("[data-relief-image]");
+        const art = new DOMParser().parseFromString(
+          buildings.svg,
+          "image/svg+xml",
+        ).documentElement;
+        art.setAttribute("width", "1000");
+        art.setAttribute("height", String(1000 / aspect));
+        reliefNode?.replaceWith(art);
+      }
       const blob = new Blob(
         [new XMLSerializer().serializeToString(printable)],
         { type: "image/svg+xml;charset=utf-8" },
@@ -91,7 +180,7 @@ export default function App() {
           .toLocaleLowerCase()
           .replace(/[^\p{L}\p{N}]+/gu, "-")
           .replace(/^-|-$/g, "") || "map";
-      link.download = `${slug}-${t.name.toLowerCase()}-${size.name}.${filetype.toLowerCase()}`;
+      link.download = `${slug}${angled ? "-3d" : ""}-${t.name.toLowerCase()}-${template.toLowerCase()}-${size.name}${orientation === "Landscape" ? "-landscape" : ""}.${filetype.toLowerCase()}`;
       link.click();
       setTimeout(() => URL.revokeObjectURL(url), 30000);
       task.finish("Export ready", `${filetype} · ${size.name}`);
@@ -115,7 +204,7 @@ export default function App() {
         <button
           type="button"
           className={styles.export}
-          disabled={!frame.ready}
+          disabled={!ready}
           onClick={() => {
             setExportError(false);
             dialog.current?.showModal();
@@ -147,7 +236,7 @@ export default function App() {
               onChange={(next) => {
                 setCity(next);
                 setCaption("");
-                frame.reset();
+                fit();
               }}
             />
             <div className={styles.coords}>
@@ -155,6 +244,15 @@ export default function App() {
               {coordinates(frame.centre).join("  ·  ")}
             </div>
           </section>
+          {angled && (
+            <CameraControls
+              camera={camera}
+              setCamera={setCamera}
+              orbiting={orbiting}
+              setOrbiting={setOrbiting}
+              setDragging={frame.setDragging}
+            />
+          )}
           <section>
             <h2>
               <i>02</i>Colour theme
@@ -214,7 +312,13 @@ export default function App() {
           </section>
           <section>
             <h2>
-              <i>03</i>Print format
+              <i>03</i>Poster layout
+            </h2>
+            <TemplatePicker value={template} onChange={setTemplate} />
+          </section>
+          <section>
+            <h2>
+              <i>04</i>Print format
             </h2>
             <div className={styles.sizeSelect}>
               <select
@@ -224,12 +328,34 @@ export default function App() {
               >
                 {formats.map((f, i) => (
                   <option value={i} key={f.name}>
-                    {f.name}　·　{f.w} × {f.h} mm
+                    {f.name}　·　{landscape ? f.h : f.w} ×{" "}
+                    {landscape ? f.w : f.h} mm
                   </option>
                 ))}
               </select>
               <ChevronDown size={14} />
             </div>
+            {stock.w !== stock.h && (
+              <fieldset className={styles.choice}>
+                <legend>Paper orientation</legend>
+                <button
+                  type="button"
+                  aria-pressed={!landscape}
+                  onClick={() => setLandscape(false)}
+                >
+                  <RectangleVertical size={14} />
+                  Portrait
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={landscape}
+                  onClick={() => setLandscape(true)}
+                >
+                  <RectangleHorizontal size={14} />
+                  Landscape
+                </button>
+              </fieldset>
+            )}
           </section>
           <details className={styles.lettering}>
             <summary>
@@ -272,16 +398,29 @@ export default function App() {
         </aside>
         <div className={styles.workspace}>
           <div className={styles.previewHead}>
+            <fieldset className={styles.mode}>
+              <legend>Map view</legend>
+              <button
+                type="button"
+                aria-pressed={!angled}
+                onClick={() => setAngled(false)}
+              >
+                2D
+              </button>
+              <button
+                type="button"
+                aria-pressed={angled}
+                onClick={() => setAngled(true)}
+              >
+                3D
+              </button>
+            </fieldset>
             <span>
-              <span className={styles.dot} />
-              Live preview
-            </span>
-            <span>
-              {size.name} <em>/</em> {size.w === size.h ? "300 mm" : "Portrait"}
+              {size.name} <em>/</em> {orientation}
             </span>
           </div>
           <div className={styles.stage}>
-            {data ? (
+            {data || angled ? (
               <div
                 className={styles.paper}
                 style={{
@@ -290,7 +429,12 @@ export default function App() {
                 }}
               >
                 <Poster
-                  raster={raster}
+                  template={template}
+                  box={box}
+                  angled={angled}
+                  relief={buildings.image}
+                  inkScale={inkScale}
+                  raster={frame.dragging ? raster : undefined}
                   caption={caption.trim() || city.city}
                   city={city}
                   data={data}
@@ -302,8 +446,12 @@ export default function App() {
                   svgRef={svgRef}
                 />
                 <MapGestures
-                  pan={frame.pan}
-                  zoomBy={frame.zoomBy}
+                  box={box}
+                  angled={angled}
+                  orbit={orbit}
+                  orbiting={angled && orbiting}
+                  pan={pan}
+                  zoomBy={zoomBy}
                   setDragging={frame.setDragging}
                   height={(600 * size.h) / size.w}
                 />
@@ -320,7 +468,20 @@ export default function App() {
               </div>
             )}
           </div>
-          {data && frame.failed && (
+          {angled && (buildings.empty || buildings.error) && (
+            <div className={styles.coverage} role="status">
+              {buildings.error || "No 3D buildings mapped in this view."}{" "}
+              {buildings.error && (
+                <button type="button" onClick={buildings.retry}>
+                  Retry
+                </button>
+              )}
+              <button type="button" onClick={() => setAngled(false)}>
+                View in 2D
+              </button>
+            </div>
+          )}
+          {!angled && data && frame.failed && (
             <button
               type="button"
               className={styles.frameRetry}
@@ -331,24 +492,32 @@ export default function App() {
           )}
           <div className={styles.toolbarRow}>
             <span className={styles.hint}>
-              <Hand size={12} />
-              Drag to pan
+              {angled && orbiting ? <Orbit size={12} /> : <Hand size={12} />}
+              {angled && orbiting ? "Drag to orbit" : "Drag to pan"}
             </span>
             <div className={styles.tools}>
               <button
                 type="button"
-                disabled={zoom <= minimumZoom}
+                disabled={
+                  angled ? reliefWidth >= widestRelief : zoom <= minimumZoom
+                }
                 aria-label="Zoom map out"
-                onClick={() => frame.zoomBy(0.8)}
+                onClick={() => zoomBy(0.8)}
               >
                 <Minus size={14} />
               </button>
-              <output>{Math.round(zoom * 100)}%</output>
+              <output>
+                {angled
+                  ? `${Math.round(reliefWidth)} m`
+                  : `${Math.round(zoom * 100)}%`}
+              </output>
               <button
                 type="button"
-                disabled={zoom >= maximumZoom}
+                disabled={
+                  angled ? reliefWidth <= narrowestRelief : zoom >= maximumZoom
+                }
                 aria-label="Zoom map in"
-                onClick={() => frame.zoomBy(1.25)}
+                onClick={() => zoomBy(1.25)}
               >
                 <Plus size={14} />
               </button>
@@ -356,7 +525,7 @@ export default function App() {
                 type="button"
                 aria-label="Fit map to poster"
                 title="Fit map to poster"
-                onClick={frame.reset}
+                onClick={fit}
               >
                 <Scan size={15} />
               </button>
@@ -378,7 +547,7 @@ export default function App() {
           </button>
         </div>
         <p>
-          {city.city} · {t.name} · {size.name}
+          {city.city} · {template} · {size.name} · {orientation}
         </p>
         <label>
           File format
@@ -395,6 +564,13 @@ export default function App() {
             ? `${Math.round((size.w / 25.4) * 300)} × ${Math.round((size.h / 25.4) * 300)} px`
             : `${size.w} × ${size.h} mm · Scalable vector`}
         </small>
+        <a
+          className={styles.creditLink}
+          download="Atlas Press - map credit label.svg"
+          href={`${import.meta.env.BASE_URL}credit-label.svg`}
+        >
+          Download map credit label
+        </a>
         {exportError && <p role="alert">Export failed. Please try again.</p>}
         <button
           type="button"

@@ -1,24 +1,14 @@
-import { VectorTile } from "@mapbox/vector-tile";
-import { PbfReader } from "pbf";
+import type { VectorTile } from "@mapbox/vector-tile";
 import type {
   City,
   MapGeometry,
   MapWorkerReply,
   MapWorkerRequest,
 } from "./maps";
-
-interface Point {
-  x: number;
-  y: number;
-}
-
-interface TilePosition extends Point {
-  zoom: number;
-}
+import { clipRing, fetchTile, type TilePosition } from "./tileSource";
 
 type MapLayer = keyof MapGeometry;
 
-const tileEndpoint = "https://tiles.openfreemap.org/planet/latest";
 const paleRoads = new Set(["minor", "service", "track", "pedestrian"]);
 const majorRoads = new Set([
   "motorway",
@@ -42,6 +32,7 @@ function category(
   properties: Record<string, string | number | boolean>,
 ): MapLayer | undefined {
   const label = String(properties.class ?? "");
+  if (layer === "building") return "footprints";
   if (layer === "water") return "water";
   if (layer === "park") return "parks";
   if (layer === "landuse" && greenLanduse.has(label)) return "parks";
@@ -55,57 +46,6 @@ function category(
       return "minorRoads";
     }
   }
-}
-
-function clipRing(points: Point[], extent: number) {
-  // Vector tiles overlap at their edges. Clip fills to the tile itself so
-  // adjoining polygons can share a boundary without one ring filling a hole.
-  const edges = [
-    ["x", 0, 1],
-    ["x", extent, -1],
-    ["y", 0, 1],
-    ["y", extent, -1],
-  ] as const;
-  for (const [axis, boundary, direction] of edges) {
-    const result: Point[] = [];
-    const other = axis === "x" ? "y" : "x";
-    const inside = (point: Point) => (point[axis] - boundary) * direction >= 0;
-    let previous = points.at(-1);
-    for (const point of points) {
-      if (previous && inside(previous) !== inside(point)) {
-        const fraction =
-          (boundary - previous[axis]) / (point[axis] - previous[axis]);
-        const intersection = { ...previous };
-        intersection[axis] = boundary;
-        intersection[other] += (point[other] - previous[other]) * fraction;
-        result.push(intersection);
-      }
-      if (inside(point)) result.push(point);
-      previous = point;
-    }
-    points = result;
-  }
-  return points;
-}
-
-async function fetchTile(position: TilePosition) {
-  const { zoom, x, y } = position;
-  const size = 2 ** zoom;
-  const wrappedX = ((x % size) + size) % size;
-  const url = `${tileEndpoint}/${zoom}/${wrappedX}/${y}.pbf`;
-  const response = await fetch(url, { signal: AbortSignal.timeout(12_000) });
-  if (!response.ok) throw new Error("Map data is temporarily unavailable.");
-
-  let bytes = new Uint8Array(await response.arrayBuffer());
-  // Fetch ordinarily decodes Content-Encoding, but some tile mirrors serve
-  // compressed files without the header.
-  if (bytes[0] === 0x1f && bytes[1] === 0x8b) {
-    const stream = new Blob([bytes])
-      .stream()
-      .pipeThrough(new DecompressionStream("gzip"));
-    bytes = new Uint8Array(await new Response(stream).arrayBuffer());
-  }
-  return new VectorTile(new PbfReader(bytes));
 }
 
 function frameFor(city: City, widthMetres: number) {
@@ -137,6 +77,7 @@ function addTile(
   const scale = 1000 / frame.width;
   for (const [name, layer] of Object.entries(tile.layers)) {
     if (
+      !(name === "building" && frame.zoom === 14) &&
       !["water", "park", "landuse", "landcover", "transportation"].includes(
         name,
       )
@@ -145,7 +86,8 @@ function addTile(
     for (let i = 0; i < layer.length; i++) {
       const feature = layer.feature(i);
       const group = category(name, feature.properties);
-      const filled = group === "water" || group === "parks";
+      const filled =
+        group === "water" || group === "parks" || group === "footprints";
       if (!group || feature.type !== (filled ? 3 : 2)) continue;
 
       const extent = feature.extent;
@@ -190,6 +132,7 @@ export async function fetchMap(
   }
 
   const output = {
+    footprints: [],
     water: [],
     parks: [],
     minorRoads: [],
@@ -210,6 +153,7 @@ export async function fetchMap(
     if (failure) throw failure.reason;
   }
   return {
+    footprints: output.footprints.join(""),
     water: output.water.join(""),
     parks: output.parks.join(""),
     minorRoads: output.minorRoads.join(""),

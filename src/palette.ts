@@ -1,13 +1,13 @@
 export const themes = [
   {
     name: "Carbon",
-    land: "#f4f4f4",
-    minor: "#b9b9b9",
-    main: "#626262",
+    land: "#edece9",
+    minor: "#a7a6a2",
+    main: "#797975",
     water: "#242424",
-    parks: "#dcdcdc",
+    parks: "#d0d0ca",
     ink: "#171717",
-    paper: "#ffffff",
+    paper: "#fcfbf7",
   },
   {
     name: "Rosewood",

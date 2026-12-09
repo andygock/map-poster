@@ -7,6 +7,7 @@ import type { Theme } from "./palette";
 export function useRasterProof(
   geometry: MapGeometry | undefined,
   theme: Theme,
+  inkScale: number,
 ) {
   const worker = useRef<Worker | null>(null),
     previous = useRef<MapGeometry | undefined>(undefined),
@@ -15,6 +16,7 @@ export function useRasterProof(
     geometry: MapGeometry;
     theme: Theme;
     url: string;
+    inkScale: number;
   } | null>(null);
   useEffect(() => {
     if (typeof OffscreenCanvas === "undefined") return;
@@ -40,28 +42,42 @@ export function useRasterProof(
       data: { version: number; blob: Blob };
     }) => {
       if (data.version !== current) return;
-      task.finish("Preview ready", `${theme.name} · 4 map layers`);
-      setProof({ geometry, theme, url: URL.createObjectURL(data.blob) });
+      task.finish(
+        "Preview ready",
+        `${theme.name} · ${geometry.footprints ? 5 : 4} map layers`,
+      );
+      setProof({
+        geometry,
+        theme,
+        inkScale,
+        url: URL.createObjectURL(data.blob),
+      });
     };
     renderer.onerror = () => task.finish("Preview ready", "Vector rendering");
-    renderer.postMessage({
-      geometry: geometry === previous.current ? undefined : geometry,
-      theme,
-      version: current,
-    });
-    previous.current = geometry;
+    const timer = setTimeout(() => {
+      renderer.postMessage({
+        geometry: geometry === previous.current ? undefined : geometry,
+        theme,
+        version: current,
+        inkScale,
+      });
+      previous.current = geometry;
+    }, 85);
     return () => {
+      clearTimeout(timer);
       task.finish();
       renderer.onmessage = null;
     };
-  }, [geometry, theme]);
+  }, [geometry, theme, inkScale]);
   useEffect(
     () => () => {
       if (proof) URL.revokeObjectURL(proof.url);
     },
     [proof],
   );
-  return proof?.geometry === geometry && proof?.theme === theme
+  return proof?.geometry === geometry &&
+    proof?.theme === theme &&
+    proof.inkScale === inkScale
     ? proof.url
     : undefined;
 }

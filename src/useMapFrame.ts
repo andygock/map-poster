@@ -11,7 +11,7 @@ type Frame = { x: number; y: number; scale: number };
 type Loaded = Frame & { id: string; geometry: MapGeometry };
 
 /** Camera offsets use the same Mercator units as the original 1000-wide city map. */
-export function useMapFrame(city: City) {
+export function useMapFrame(city: City, enabled = true) {
   const [view, setView] = useState<View>(homeView);
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [failed, setFailed] = useState(false);
@@ -52,7 +52,7 @@ export function useMapFrame(city: City) {
   // biome-ignore lint/correctness/useExhaustiveDependencies: an explicit retry reissues the current frame.
   useEffect(() => {
     setFailed(false);
-    if (!target || dragging) return;
+    if (!enabled || !target || dragging) return;
     const ac = new AbortController();
     const task = startActivity("Loading map", city.city);
     const timer = setTimeout(
@@ -93,7 +93,7 @@ export function useMapFrame(city: City) {
       ac.abort();
       task.finish();
     };
-  }, [city, baseWidth, latitude, centreAt, target, dragging, attempt]);
+  }, [city, baseWidth, latitude, centreAt, target, dragging, attempt, enabled]);
   const pan = useCallback(
     (dx: number, dy: number) => {
       setView((v) => ({
@@ -121,12 +121,14 @@ export function useMapFrame(city: City) {
   const x = 500 + (view.x - (frame?.x ?? 0)) / scale - width / 2,
     y = 400 + (view.y - (frame?.y ?? 0)) / scale - height / 2;
   return {
+    geometryWidth: width,
     viewBox: `${x} ${y} ${width} ${height}`,
     centre: { ...city, ...centreAt(view.x, view.y) },
     zoom: view.zoom,
     geometry: frame?.geometry,
     ready: !!frame && !target,
     failed,
+    dragging,
     pan,
     zoomBy,
     setDragging,

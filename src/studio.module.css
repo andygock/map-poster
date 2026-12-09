@@ -108,6 +108,44 @@
   letter-spacing: -1.2px;
   color: var(--foreground);
 }
+.mode button {
+  padding: 4px 11px;
+  border-radius: 3px;
+  font: 600 11px var(--sans);
+  letter-spacing: 0.2px;
+}
+.coverage button {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.choice button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex: 1;
+  padding: 6px 3px;
+  border-radius: 3px;
+  font-size: 12px;
+  color: #636363;
+}
+.cameraHead button {
+  height: 28px;
+  width: 28px;
+  display: grid;
+  place-items: center;
+}
+.templates button {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  text-align: left;
+  border: 1px solid #ddd;
+  border-radius: 4px;
+  font-size: 11px;
+  padding: 5px 8px;
+  background: #fff;
+}
 .settingsHead button,
 .dialogHead button {
   display: grid;
@@ -235,6 +273,10 @@
   border-radius: 3px;
   margin-bottom: 4px;
 }
+.templateIcon {
+  width: 21px;
+  height: 28px;
+}
 .tile svg {
   width: 100%;
   height: 100%;
@@ -317,12 +359,7 @@
   font-style: normal;
   color: #9e9e9e;
 }
-.dot {
-  height: 6px;
-  width: 6px;
-  background: #686868;
-  border-radius: 50%;
-}
+
 .stage {
   width: 100%;
   flex: 1;
@@ -553,8 +590,7 @@
 }
 .gestures {
   position: absolute;
-  left: 3.83333%;
-  width: 92.33333%;
+
   touch-action: none;
   cursor: grab;
   user-select: none;
@@ -668,4 +704,119 @@
   .activity {
     height: 37px;
   }
+}
+
+.mode {
+  display: flex;
+  margin: 0;
+  padding: 2px;
+  border: 1px solid #cfcfcf;
+  border-radius: 5px;
+  background: #f9f9f9;
+  gap: 1px;
+}
+.mode legend {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.mode button[aria-pressed="true"] {
+  background: #202020;
+  color: #fff;
+}
+.coverage {
+  position: absolute;
+  z-index: 2;
+  bottom: 60px;
+  max-width: 90%;
+  background: white;
+  border: 1px solid #ddd;
+  padding: 8px 12px;
+  border-radius: 4px;
+  font-size: 12px;
+}
+
+@media (max-width: 640px) {
+  .previewHead {
+    min-height: 38px;
+  }
+}
+.choice {
+  display: flex;
+  gap: 2px;
+  border: 1px solid #d4d4d4;
+  border-radius: 4px;
+  padding: 2px;
+  margin: 10px 0 0;
+  background: #f4f4f4;
+}
+.choice legend {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.choice button[aria-pressed="true"] {
+  background: #fff;
+  color: #161616;
+  box-shadow: 0 0 0 1px #d3d3d3;
+}
+.cameraHead {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.sidebar .cameraHead h2 {
+  margin: 0;
+}
+
+.angle {
+  display: grid;
+  grid-template-columns: 52px 1fr 32px;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  margin-top: 12px;
+}
+.angle input {
+  accent-color: #222;
+  width: 100%;
+  margin: 0;
+}
+.angle span:last-child {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (min-width: 641px) and (min-height: 640px) {
+  .layout {
+    height: calc(100dvh - 64px);
+  }
+  .sidebar {
+    overflow-y: auto;
+  }
+}
+.templates {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.templates button[aria-pressed="true"] {
+  border-color: #262626;
+  box-shadow: inset 0 0 0 0.5px #262626;
+  font-weight: 600;
+}
+
+.creditLink {
+  display: block;
+  margin-top: 12px;
+  font-size: 11px;
+  color: var(--muted);
+  text-underline-offset: 2px;
 }

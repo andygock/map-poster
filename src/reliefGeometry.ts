@@ -1,0 +1,658 @@
+import {
+  classifyRings,
+  type VectorTile,
+  type VectorTileFeature,
+} from "@mapbox/vector-tile";
+import type { Theme } from "./palette";
+import type { ReliefArtwork, ReliefOptions, ReliefProgress } from "./relief";
+import { reliefPan, reliefProjection } from "./reliefProjection";
+import { clipRing, fetchTile, type TilePosition } from "./tileSource";
+
+interface Point {
+  x: number;
+  y: number;
+}
+
+interface Bounds {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+type GroundLayer = "parks" | "water" | "lanes" | "streets" | "arteries";
+type LayerPaths = Record<GroundLayer, string[]>;
+type Ground = (point: Point) => Point;
+type Building = {
+  depth: number;
+  elevation: number;
+  svg: string;
+  raised: boolean;
+};
+
+const zoom = 14;
+const tileCount = 2 ** zoom;
+const width = 1000;
+const sun = { east: 0.48, south: 0.43 };
+const sunLength = Math.hypot(sun.east, sun.south);
+const tileCache = new Map<string, VectorTile>();
+const parks = new Set([
+  "cemetery",
+  "grass",
+  "pitch",
+  "playground",
+  "recreation_ground",
+  "scrub",
+  "village_green",
+  "wood",
+]);
+const lanes = new Set(["minor", "service", "track", "pedestrian", "path"]);
+const streets = new Set(["tertiary", "secondary"]);
+const arteries = new Set(["primary", "trunk", "motorway"]);
+
+function frameFor({
+  lat,
+  lon,
+  widthMetres,
+  aspect,
+  bearing,
+  pitch,
+  draft,
+}: ReliefOptions) {
+  if (
+    ![lat, lon, widthMetres, aspect, bearing, pitch].every(Number.isFinite) ||
+    widthMetres <= 0 ||
+    aspect <= 0 ||
+    pitch < 0 ||
+    pitch >= 90
+  ) {
+    throw new Error("Invalid relief map view.");
+  }
+  const radians = (Math.max(-85, Math.min(85, lat)) * Math.PI) / 180;
+  const metresPerTile = (40_075_016.686 * Math.cos(radians)) / tileCount;
+  const wrappedLon = ((((lon + 180) % 360) + 360) % 360) - 180;
+  const centreX = ((wrappedLon + 180) / 360) * tileCount;
+  const centreY =
+    ((1 - Math.asinh(Math.tan(radians)) / Math.PI) / 2) * tileCount;
+  const height = width / aspect;
+  const unitsPerMetre = width / widthMetres;
+  const view = reliefProjection(bearing, pitch);
+  const shadow = {
+    x: view.east * sun.east + view.south * sun.south,
+    y: (view.east * sun.south - view.south * sun.east) * view.ground,
+  };
+  return {
+    centreX,
+    centreY,
+    metresPerTile,
+    height,
+    unitsPerMetre,
+    view,
+    shadow,
+    bearing,
+    pitch,
+    draft,
+  };
+}
+
+type Frame = ReturnType<typeof frameFor>;
+
+function positionsFor(frame: Frame) {
+  const { centreX, centreY, height, metresPerTile, unitsPerMetre, view } =
+    frame;
+  const halfWidth = (width / 2 + 15) / unitsPerMetre;
+  const halfHeight = (height / 2 + 15) / unitsPerMetre;
+  const maximumStructureMetres = 1000;
+  const bounds = ringBounds(
+    [-halfWidth, halfWidth].flatMap((x) =>
+      [-halfHeight, halfHeight].flatMap((y) => {
+        const ground = reliefPan(x, y, frame.bearing, frame.pitch);
+        // A roof beyond the near edge can project up into the frame. A shadow
+        // can also enter from the direction of the light, regardless of bearing.
+        const roof = reliefPan(
+          x,
+          y + maximumStructureMetres * view.rise,
+          frame.bearing,
+          frame.pitch,
+        );
+        const shade = offset(
+          ground,
+          -maximumStructureMetres * sun.east,
+          -maximumStructureMetres * sun.south,
+        );
+        return [ground, roof, shade];
+      }),
+    ),
+  );
+  const left = Math.floor(centreX + bounds.left / metresPerTile);
+  const right = Math.ceil(centreX + bounds.right / metresPerTile);
+  const top = Math.max(0, Math.floor(centreY + bounds.top / metresPerTile));
+  const bottom = Math.min(
+    tileCount,
+    Math.ceil(centreY + bounds.bottom / metresPerTile),
+  );
+  if ((right - left) * (bottom - top) > 128) {
+    throw new Error("Zoom in to load the relief map for this area.");
+  }
+  const positions: TilePosition[] = [];
+  for (let y = top; y < bottom; y++) {
+    for (let x = left; x < right; x++) positions.push({ x, y, zoom });
+  }
+  return positions;
+}
+
+async function loadTile(position: TilePosition, signal?: AbortSignal) {
+  const x = ((position.x % tileCount) + tileCount) % tileCount;
+  const key = `${x}/${position.y}`;
+  const cached = tileCache.get(key);
+  if (cached) {
+    tileCache.delete(key);
+    tileCache.set(key, cached);
+    return cached;
+  }
+  const tile = await fetchTile(position, signal);
+  if (tileCache.size >= 32) {
+    const oldest = tileCache.keys().next().value;
+    if (oldest !== undefined) tileCache.delete(oldest);
+  }
+  tileCache.set(key, tile);
+  return tile;
+}
+
+function groundFor(
+  position: TilePosition,
+  extent: number,
+  frame: Frame,
+): Ground {
+  const unitsPerTile = frame.metresPerTile * frame.unitsPerMetre;
+  const { east, south, ground } = frame.view;
+  const tileX = (position.x - frame.centreX) * unitsPerTile;
+  const tileY = (position.y - frame.centreY) * unitsPerTile;
+  const unit = unitsPerTile / extent;
+  const originX = width / 2 + east * tileX + south * tileY;
+  const originY = frame.height / 2 + (east * tileY - south * tileX) * ground;
+  const xx = east * unit;
+  const xy = south * unit;
+  const yx = -south * unit * ground;
+  const yy = east * unit * ground;
+  return ({ x, y }) => ({
+    x: originX + xx * x + xy * y,
+    y: originY + yx * x + yy * y,
+  });
+}
+
+function projectBounds({ left, top, right, bottom }: Bounds, ground: Ground) {
+  const a = ground({ x: left, y: top });
+  const b = ground({ x: left, y: bottom });
+  const c = ground({ x: right, y: top });
+  const d = ground({ x: right, y: bottom });
+  return {
+    left: Math.min(a.x, b.x, c.x, d.x),
+    top: Math.min(a.y, b.y, c.y, d.y),
+    right: Math.max(a.x, b.x, c.x, d.x),
+    bottom: Math.max(a.y, b.y, c.y, d.y),
+  };
+}
+
+function featureBounds(feature: VectorTileFeature, ground: Ground): Bounds {
+  const [left, top, right, bottom] = feature.bbox();
+  return projectBounds({ left, top, right, bottom }, ground);
+}
+
+function ringBounds(points: Point[]): Bounds {
+  let left = Infinity;
+  let top = Infinity;
+  let right = -Infinity;
+  let bottom = -Infinity;
+  for (const { x, y } of points) {
+    left = Math.min(left, x);
+    top = Math.min(top, y);
+    right = Math.max(right, x);
+    bottom = Math.max(bottom, y);
+  }
+  return { left, top, right, bottom };
+}
+
+function intersects(bounds: Bounds, height: number) {
+  return (
+    bounds.left < width &&
+    bounds.right > 0 &&
+    bounds.top < height &&
+    bounds.bottom > 0
+  );
+}
+
+function number(value: number) {
+  return Math.round(value * 10) / 10;
+}
+
+function path(points: Point[], close = true) {
+  return `M${points.map(({ x, y }) => `${number(x)} ${number(y)}`).join(" ")}${close ? "Z" : ""}`;
+}
+
+function category(
+  layerName: string,
+  feature: VectorTileFeature,
+): GroundLayer | undefined {
+  const label = String(feature.properties.class ?? "");
+  if (feature.type === 3) {
+    if (layerName === "water") return "water";
+    if (
+      layerName === "park" ||
+      ((layerName === "landuse" || layerName === "landcover") &&
+        parks.has(label))
+    )
+      return "parks";
+  }
+  if (
+    layerName === "transportation" &&
+    feature.type === 2 &&
+    feature.properties.brunnel !== "tunnel"
+  ) {
+    if (arteries.has(label)) return "arteries";
+    if (streets.has(label)) return "streets";
+    if (lanes.has(label)) return "lanes";
+  }
+}
+
+function mix(a: string, b: string, weight: number) {
+  const first = Number.parseInt(a.slice(1), 16);
+  const second = Number.parseInt(b.slice(1), 16);
+  const channels = [16, 8, 0].map((shift) => {
+    const base = (first >> shift) & 255;
+    const target = (second >> shift) & 255;
+    return Math.round(base + (target - base) * weight)
+      .toString(16)
+      .padStart(2, "0");
+  });
+  return `#${channels.join("")}`;
+}
+
+function materials(theme: Theme) {
+  const roof = mix(theme.paper, theme.land, 0.18);
+  const litWall = mix(roof, theme.ink, 0.32);
+  const darkWall = mix(roof, theme.ink, 0.62);
+  return {
+    land: theme.land,
+    water: theme.water,
+    parks: theme.parks,
+    lanes: mix(theme.minor, theme.paper, 0.47),
+    streets: mix(theme.main, theme.paper, 0.68),
+    arteries: mix(theme.main, theme.paper, 0.54),
+    roof,
+    edge: mix(roof, theme.ink, 0.39),
+    footprint: mix(theme.land, theme.ink, 0.19),
+    shadow: mix(theme.ink, "#121621", 0.48),
+    walls: Array.from({ length: 12 }, (_, index) =>
+      mix(darkWall, litWall, index / 11),
+    ),
+  };
+}
+
+type Materials = ReturnType<typeof materials>;
+
+function addGround(
+  tile: VectorTile,
+  position: TilePosition,
+  frame: Frame,
+  layers: LayerPaths,
+) {
+  for (const name of [
+    "park",
+    "landuse",
+    "landcover",
+    "water",
+    "transportation",
+  ]) {
+    const layer = tile.layers[name];
+    if (!layer) continue;
+    const ground = groundFor(position, layer.extent, frame);
+    const margin = 15;
+    for (let index = 0; index < layer.length; index++) {
+      const feature = layer.feature(index);
+      const group = category(name, feature);
+      if (!group) continue;
+      const bounds = featureBounds(feature, ground);
+      if (
+        bounds.left > width + margin ||
+        bounds.right < -margin ||
+        bounds.top > frame.height + margin ||
+        bounds.bottom < -margin
+      )
+        continue;
+      const fill = feature.type === 3;
+      for (const line of feature.loadGeometry()) {
+        const points = fill ? clipRing(line, layer.extent) : line;
+        if (points.length >= (fill ? 3 : 2)) {
+          const projected = points.map(ground);
+          // Keep road stroke widths on the ground plane as the camera tilts.
+          if (!fill)
+            for (const point of projected) point.y /= frame.view.ground;
+          layers[group].push(path(projected, fill));
+        }
+      }
+    }
+  }
+}
+
+function offset(point: Point, dx: number, dy: number): Point {
+  return { x: point.x + dx, y: point.y + dy };
+}
+
+type Edge = [Point, Point];
+
+type Footprint = { rings: Point[][]; edges: Edge[]; bounds: Bounds };
+type FootprintCacheEntry = {
+  tile: VectorTile;
+  footprints: Footprint[];
+  vertices: number;
+};
+const footprintCache = new Map<string, FootprintCacheEntry>();
+const footprintVertexBudget = 400_000;
+let cachedVertices = 0;
+
+function prepareFootprints(
+  tile: VectorTile,
+  key: string,
+  feature: VectorTileFeature,
+) {
+  const cached = footprintCache.get(key);
+  if (cached?.tile === tile) {
+    footprintCache.delete(key);
+    footprintCache.set(key, cached);
+    return cached.footprints;
+  }
+  if (cached) {
+    footprintCache.delete(key);
+    cachedVertices -= cached.vertices;
+  }
+  const extent = feature.extent;
+  const footprints: Footprint[] = [];
+  let vertices = 0;
+  // The source groups separate buildings of equal height in one feature.
+  for (const polygon of classifyRings(feature.loadGeometry())) {
+    const rings: Point[][] = [];
+    const edges: Edge[] = [];
+    for (const [ringIndex, ring] of polygon.entries()) {
+      const withinTile = ring.every(
+        ({ x, y }) => x >= 0 && x <= extent && y >= 0 && y <= extent,
+      );
+      const clipped = withinTile ? ring : clipRing(ring, extent);
+      if (clipped.length < 3) {
+        if (ringIndex === 0) break;
+        continue;
+      }
+      rings.push(clipped);
+      vertices += clipped.length;
+      for (let index = 1; index < ring.length; index++) {
+        const a = ring[index - 1];
+        const b = ring[index];
+        const edge: Edge | undefined = withinTile
+          ? [a, b]
+          : clipEdge(a, b, extent);
+        if (edge) edges.push(edge);
+      }
+    }
+    if (!rings.length) continue;
+    const bounds = ringBounds(rings[0]);
+    if (bounds.left === bounds.right || bounds.top === bounds.bottom) continue;
+    vertices += edges.length * 2;
+    footprints.push({ rings, edges, bounds });
+  }
+  if (vertices > footprintVertexBudget) return footprints;
+  while (
+    cachedVertices + vertices > footprintVertexBudget ||
+    footprintCache.size >= 512
+  ) {
+    const oldest = footprintCache.entries().next().value;
+    if (!oldest) break;
+    footprintCache.delete(oldest[0]);
+    cachedVertices -= oldest[1].vertices;
+  }
+  footprintCache.set(key, { tile, footprints, vertices });
+  cachedVertices += vertices;
+  return footprints;
+}
+
+function clipEdge(start: Point, end: Point, extent: number): Edge | undefined {
+  // Clip source edges separately from roofs so tile seams do not produce walls.
+  let enter = 0;
+  let leave = 1;
+  const dx = end.x - start.x;
+  const dy = end.y - start.y;
+  for (const [direction, distance] of [
+    [-dx, start.x],
+    [dx, extent - start.x],
+    [-dy, start.y],
+    [dy, extent - start.y],
+  ]) {
+    if (direction === 0) {
+      if (distance < 0) return;
+    } else {
+      const fraction = distance / direction;
+      if (direction < 0) enter = Math.max(enter, fraction);
+      else leave = Math.min(leave, fraction);
+    }
+  }
+  if (enter >= leave) return;
+  return [
+    offset(start, enter * dx, enter * dy),
+    offset(start, leave * dx, leave * dy),
+  ];
+}
+
+function heightMetres(value: VectorTileFeature["properties"][string]) {
+  const number = typeof value === "string" ? Number(value) : value;
+  return typeof number === "number" && Number.isFinite(number)
+    ? Math.max(0, number)
+    : 0;
+}
+
+function shadowPath(rings: Point[][], dx: number, dy: number, start: number) {
+  const shift = (point: Point) => offset(point, dx, dy);
+  const strips: string[] = [];
+  for (const ring of rings) {
+    let a = ring[ring.length - 1];
+    for (const b of ring) {
+      // The down-light edges sweep the exposed strip up to the offset roof.
+      if ((b.x - a.x) * dy - (b.y - a.y) * dx < 0) {
+        strips.push(
+          path([
+            offset(b, dx * start, dy * start),
+            offset(a, dx * start, dy * start),
+            shift(a),
+            shift(b),
+          ]),
+        );
+      }
+      a = b;
+    }
+  }
+  return rings.map((ring) => path(ring.map(shift))).join("") + strips.join("");
+}
+
+function buildingSvg(
+  rings: Point[][],
+  edges: Edge[],
+  top: number,
+  base: number,
+  colours: Materials,
+  outline: boolean,
+  view: Frame["view"],
+) {
+  const roofs = rings.map((ring) =>
+    path(ring.map((point) => offset(point, 0, -top))),
+  );
+  if (top === 0)
+    return `<path d="${roofs.join("")}" fill="${colours.footprint}"/>`;
+
+  const walls: { depth: number; colour: string; d: string }[] = [];
+  let seams = "";
+  for (const [a, b] of edges) {
+    const roofA = offset(a, 0, -top);
+    const roofB = offset(b, 0, -top);
+    if (outline) seams += path([roofA, roofB], false);
+    // Both exterior and courtyard walls face the camera on left-going edges.
+    // Recover the world normal so the light remains fixed as the camera turns.
+    const dx = b.x - a.x;
+    // Suppress subpixel slivers when the full district is in view.
+    if (dx >= (outline ? 0 : -0.35)) continue;
+    const dy = (b.y - a.y) / view.ground;
+    const east = view.east * dx - view.south * dy;
+    const south = view.south * dx + view.east * dy;
+    const shade =
+      (-sun.east * south + sun.south * east) /
+      (Math.hypot(east, south) * sunLength);
+    const light = Math.max(0, Math.min(1, 0.55 + shade * 0.48));
+    const index = Math.round(light * (colours.walls.length - 1));
+    walls.push({
+      depth: (a.y + b.y) / 2,
+      colour: colours.walls[index],
+      d: `${path([roofA, roofB], false)}V${number(b.y - base)}L${number(a.x)} ${number(a.y - base)}Z`,
+    });
+  }
+  const sides = walls
+    .sort((a, b) => a.depth - b.depth)
+    .map(({ d, colour }) => `<path d="${d}" fill="${colour}"/>`)
+    .join("");
+  const roofEdges = outline
+    ? `<path d="${seams}" fill="none" stroke="${colours.edge}" stroke-width=".55" stroke-linecap="round"/>`
+    : "";
+  return `${sides}<path d="${roofs.join("")}" fill="${colours.roof}"/>${roofEdges}`;
+}
+
+function addBuildings(
+  tile: VectorTile,
+  position: TilePosition,
+  frame: Frame,
+  colours: Materials,
+  buildings: Building[],
+  shadows: string[],
+) {
+  const layer = tile.layers.building;
+  if (!layer) return;
+  const ground = groundFor(position, layer.extent, frame);
+  const tileKey = `${((position.x % tileCount) + tileCount) % tileCount}/${position.y}`;
+  for (let index = 0; index < layer.length; index++) {
+    const feature = layer.feature(index);
+    const { render_height, render_min_height, hide_3d } = feature.properties;
+    if (feature.type !== 3 || [true, 1, "1", "true"].includes(hide_3d))
+      continue;
+    const metres = heightMetres(render_height);
+    const minHeight = Math.min(metres, heightMetres(render_min_height));
+    const size = metres * frame.unitsPerMetre;
+    const top = size * frame.view.rise;
+    const base = minHeight * frame.unitsPerMetre * frame.view.rise;
+    const dx = size * frame.shadow.x;
+    const dy = size * frame.shadow.y;
+    const isVisible = (bounds: Bounds) =>
+      intersects(
+        { ...bounds, top: bounds.top - top, bottom: bounds.bottom - base },
+        frame.height,
+      );
+    const castsShadow = (bounds: Bounds) =>
+      Math.hypot(dx, dy) >= (frame.draft ? 2 : 0.85) &&
+      intersects(
+        {
+          left: bounds.left + Math.min(0, dx),
+          right: bounds.right + Math.max(0, dx),
+          top: bounds.top + Math.min(0, dy),
+          bottom: bounds.bottom + Math.max(0, dy),
+        },
+        frame.height,
+      );
+    const featureFrame = featureBounds(feature, ground);
+    if (!isVisible(featureFrame) && !castsShadow(featureFrame)) continue;
+
+    for (const footprint of prepareFootprints(
+      tile,
+      `${tileKey}/${index}`,
+      feature,
+    )) {
+      const bounds = projectBounds(footprint.bounds, ground);
+      if (!isVisible(bounds) && !castsShadow(bounds)) continue;
+      const outer = footprint.rings[0].map(ground);
+      const outlineBounds = ringBounds(outer);
+      const visible = isVisible(outlineBounds);
+      const shadow = castsShadow(outlineBounds);
+      if (!visible && !shadow) continue;
+      const rings = [
+        outer,
+        ...footprint.rings.slice(1).map((ring) => ring.map(ground)),
+      ];
+      if (shadow) shadows.push(shadowPath(rings, dx, dy, minHeight / metres));
+      if (visible) {
+        const edges = footprint.edges.map(
+          ([a, b]): Edge => [ground(a), ground(b)],
+        );
+        buildings.push({
+          // Along the same sight line, a footprint lower in camera space is closer.
+          depth: outlineBounds.bottom,
+          elevation: metres,
+          svg: buildingSvg(
+            rings,
+            edges,
+            top,
+            base,
+            colours,
+            !frame.draft && frame.unitsPerMetre >= 0.55,
+            frame.view,
+          ),
+          raised: top > base,
+        });
+      }
+    }
+  }
+}
+
+export async function buildRelief(
+  options: ReliefOptions,
+  signal?: AbortSignal,
+  report?: ReliefProgress,
+): Promise<ReliefArtwork> {
+  signal?.throwIfAborted();
+  const frame = frameFor(options);
+  const positions = positionsFor(frame);
+  const layers: LayerPaths = {
+    parks: [],
+    water: [],
+    lanes: [],
+    streets: [],
+    arteries: [],
+  };
+  const colours = materials(options.theme);
+  const buildings: Building[] = [];
+  const shadows: string[] = [];
+  let completed = 0;
+  report?.(completed, positions.length);
+  for (let index = 0; index < positions.length; index += 4) {
+    const batch = positions.slice(index, index + 4);
+    const tiles = await Promise.all(
+      batch.map((position) => loadTile(position, signal)),
+    );
+    for (const [offset, tile] of tiles.entries()) {
+      // Yield between tiles so a busy worker can receive cancellation messages.
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      signal?.throwIfAborted();
+      const position = batch[offset];
+      addGround(tile, position, frame, layers);
+      addBuildings(tile, position, frame, colours, buildings, shadows);
+      report?.(++completed, positions.length);
+    }
+  }
+
+  const roadWidth = Math.max(1.2, Math.min(9, frame.unitsPerMetre * 6));
+  const ground = `<rect width="${width}" height="${frame.height}" fill="${colours.land}"/><path d="${layers.parks.join("")}" fill="${colours.parks}"/><path d="${layers.water.join("")}" fill="${colours.water}"/><g fill="none" stroke-linecap="round" stroke-linejoin="round" transform="scale(1 ${frame.view.ground})"><path d="${layers.lanes.join("")}" stroke="${colours.lanes}" stroke-width="${number(roadWidth * 0.47)}"/><path d="${layers.streets.join("")}" stroke="${colours.streets}" stroke-width="${number(roadWidth * 0.73)}"/><path d="${layers.arteries.join("")}" stroke="${colours.arteries}" stroke-width="${number(roadWidth)}"/></g>`;
+  const softShadow = frame.draft
+    ? ""
+    : `<use href="#relief-shadow" transform="translate(${number(frame.shadow.x * 2)} ${number(frame.shadow.y * 2)})" opacity=".065"/>`;
+  const shade = shadows.length
+    ? `<defs><path id="relief-shadow" d="${shadows.join("")}" fill="${colours.shadow}"/></defs><use href="#relief-shadow" opacity=".18"/>${softShadow}`
+    : "";
+  const blocks = buildings
+    .sort((a, b) => a.depth - b.depth || a.elevation - b.elevation)
+    .map((building) => building.svg)
+    .join("");
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${frame.height}">${ground}${shade}${blocks}</svg>`;
+  return { svg, count: buildings.filter(({ raised }) => raised).length };
+}

@@ -1,6 +1,14 @@
-import type { Ref } from "react";
+import { type Ref, useMemo } from "react";
+import {
+  type MapBox,
+  mainRoadWidth,
+  minorRoadWidth,
+  printMargin,
+  type Template,
+} from "./artwork";
 import type { City, MapGeometry } from "./maps";
 import type { Theme } from "./palette";
+
 export function coordinates(c: City) {
   return [
     `${Math.abs(c.lat).toFixed(4)}° ${c.lat >= 0 ? "N" : "S"}`,
@@ -8,23 +16,64 @@ export function coordinates(c: City) {
   ];
 }
 
-export function Streets({ data, t }: { data: MapGeometry; t: Theme }) {
+function Streets({
+  data,
+  t,
+  inkScale,
+}: {
+  data: MapGeometry;
+  t: Theme;
+  inkScale: number;
+}) {
   return (
     <g strokeLinejoin="round" strokeLinecap="round">
       <path d={data.parks} fill={t.parks} />
       <path d={data.water} fill={t.water} />
+      {data.footprints && (
+        <path d={data.footprints} fill={t.ink} opacity=".14" />
+      )}
       <path
         d={data.minorRoads}
         fill="none"
         stroke={t.minor}
-        strokeWidth={1.0}
+        strokeWidth={minorRoadWidth * inkScale}
       />
-      <path d={data.mainRoads} fill="none" stroke={t.main} strokeWidth={2.6} />
+      <path
+        d={data.mainRoads}
+        fill="none"
+        stroke={t.main}
+        strokeWidth={mainRoadWidth * inkScale}
+      />
     </g>
   );
 }
+
+export type ReliefImage = { url: string; transform: string; height: number };
+type Props = {
+  template: Template;
+  box: MapBox;
+  raster?: string;
+  inkScale: number;
+  relief?: ReliefImage;
+  angled: boolean;
+  caption: string;
+  city: City;
+  data?: MapGeometry;
+  t: Theme;
+  w: number;
+  h: number;
+  centre: City;
+  viewBox: string;
+  svgRef: Ref<SVGSVGElement>;
+};
+
 export function Poster({
+  box,
+  template,
   raster,
+  inkScale,
+  relief,
+  angled,
   caption,
   city,
   data,
@@ -34,22 +83,24 @@ export function Poster({
   centre,
   viewBox,
   svgRef,
-}: {
-  raster?: string;
-  caption: string;
-  city: City;
-  data: MapGeometry;
-  t: Theme;
-  w: number;
-  h: number;
-  centre: City;
-  viewBox: string;
-  svgRef: Ref<SVGSVGElement>;
-}) {
+}: Props) {
   const height = (600 * h) / w,
-    margin = 23,
-    mapHeight = height - 228;
+    mapHeight = box.height,
+    mapWidth = box.width,
+    mapTop = box.y;
+  const letteringScale = Math.min(1, height / 600);
+  const right = 600 / letteringScale - printMargin;
   const [lat, lon] = coordinates(centre);
+  // Reserve the right-hand column for coordinates, even for wide or non-Latin titles.
+  const titleSize = useMemo(() => {
+    const ctx = document.createElement("canvas").getContext("2d");
+    if (!ctx) return 48;
+    ctx.font = "76px Baskerville, Georgia, serif";
+    return Math.min(
+      76,
+      (76 * 397) / Math.max(1, ctx.measureText(caption).width),
+    );
+  }, [caption]);
   return (
     <svg
       ref={svgRef}
@@ -58,91 +109,244 @@ export function Poster({
       width={`${w}mm`}
       height={`${h}mm`}
       role="img"
-      aria-label={`${city.city} map poster in ${t.name}`}
+      aria-label={`${city.city} ${angled ? "3D " : ""}map poster in ${t.name}`}
     >
-      <title>
-        {city.city}, {city.country}
-      </title>
+      <title>{[city.city, city.country].filter(Boolean).join(", ")}</title>
       <metadata>
         Map data © OpenStreetMap contributors
         (https://www.openstreetmap.org/copyright), © OpenMapTiles, OpenFreeMap.
       </metadata>
+      <defs>
+        <linearGradient
+          id="paper-transition"
+          x1="0"
+          y1="0"
+          x2="0"
+          y2="1"
+          gradientUnits="objectBoundingBox"
+        >
+          <stop offset="0" stopColor={t.paper} stopOpacity="0" />
+          <stop offset=".55" stopColor={t.paper} stopOpacity=".46" />
+          <stop offset=".97" stopColor={t.paper} />
+        </linearGradient>
+      </defs>
       <rect width="600" height={height} fill={t.paper} />
-      <svg
-        aria-hidden="true"
-        x={margin}
-        y={margin}
-        width={600 - margin * 2}
-        height={mapHeight}
-        viewBox={viewBox}
-        preserveAspectRatio="xMidYMid slice"
-      >
-        <rect width="1000" height="800" fill={t.land} />
-        <g data-vector-map="" display={raster ? "none" : undefined}>
-          <Streets data={data} t={t} />
-        </g>
-        {raster && (
-          <image
-            data-preview-image=""
-            href={raster}
-            width="1000"
-            height="800"
+      {template === "Gallery" && (
+        <g fill="none" stroke={t.ink}>
+          <rect
+            x={box.x - 5}
+            y={box.y - 5}
+            width={box.width + 10}
+            height={box.height + 10}
+            strokeWidth=".85"
           />
+        </g>
+      )}
+      <g>
+        <rect
+          x={box.x}
+          y={mapTop}
+          width={mapWidth}
+          height={mapHeight}
+          fill={t.land}
+        />
+        {angled ? (
+          relief && (
+            <svg
+              aria-hidden="true"
+              x={box.x}
+              y={mapTop}
+              width={mapWidth}
+              height={mapHeight}
+              viewBox={`0 0 1000 ${(1000 * mapHeight) / mapWidth}`}
+            >
+              <g transform={relief.transform}>
+                <image
+                  data-relief-image=""
+                  href={relief.url}
+                  width="1000"
+                  height={relief.height}
+                />
+              </g>
+            </svg>
+          )
+        ) : (
+          <svg
+            aria-hidden="true"
+            x={box.x}
+            y={mapTop}
+            width={mapWidth}
+            height={mapHeight}
+            viewBox={viewBox}
+            preserveAspectRatio="xMidYMid slice"
+          >
+            <g data-vector-map="" display={raster ? "none" : undefined}>
+              {data && <Streets data={data} t={t} inkScale={inkScale} />}
+            </g>
+            {raster && (
+              <image
+                data-preview-image=""
+                href={raster}
+                width="1000"
+                height="800"
+              />
+            )}
+          </svg>
         )}
-      </svg>
-      <g transform="translate(544 60)" fill={t.ink} stroke={t.ink}>
-        <circle r="23" fill={t.paper} strokeWidth=".85" />
-        <text
-          y="-8"
-          fontSize="9"
-          fontFamily="Georgia,serif"
+      </g>
+      {template === "Gallery" && (
+        <rect
+          x={box.x}
+          y={box.y}
+          width={box.width}
+          height={box.height}
+          fill="none"
+          stroke={t.ink}
+          strokeWidth=".7"
+        />
+      )}
+      {template === "Editorial" && (
+        <>
+          {" "}
+          <rect
+            x="0"
+            y={mapHeight - 108 * letteringScale}
+            width="600"
+            height={108 * letteringScale + 1}
+            fill="url(#paper-transition)"
+          />
+          <g
+            fill={t.ink}
+            transform={`translate(0 ${height * (1 - letteringScale)}) scale(${letteringScale})`}
+          >
+            <text
+              x={printMargin}
+              y={height - 139}
+              fontFamily="Georgia,serif"
+              fontSize="11.2"
+              letterSpacing="2.8"
+            >
+              {city.country.toLocaleUpperCase()}
+            </text>
+            <text
+              x={printMargin - 2}
+              y={height - 62}
+              fontFamily="Baskerville, Georgia, serif"
+              fontSize={titleSize}
+              letterSpacing="-.045em"
+            >
+              {caption}
+            </text>
+            <g
+              fontFamily="monospace"
+              fontSize="8.6"
+              letterSpacing="1.25"
+              textAnchor="end"
+            >
+              <text x={right} y={height - 76}>
+                {lat}
+              </text>
+              <text x={right} y={height - 62}>
+                {lon}
+              </text>
+            </g>
+            <path
+              d={`M${printMargin} ${height - 45}H${right}`}
+              stroke={t.ink}
+              strokeWidth=".7"
+            />
+            <text
+              x={printMargin}
+              y={height - 27}
+              fontFamily="Georgia,serif"
+              fontSize="8.4"
+              fontStyle="italic"
+            >
+              {angled ? "Architectural relief" : "Street plan"}
+            </text>
+          </g>
+        </>
+      )}
+      {(template === "Gallery" || template === "Cityline") && (
+        <g
+          fontFamily="Arial,Helvetica,sans-serif"
           textAnchor="middle"
-          stroke="none"
+          fill={t.ink}
         >
-          N
-        </text>
-        <path d="M0 -4L-6 13 0 9 6 13Z" fill={t.paper} strokeWidth="1" />
-        <path d="M0 -4L-6 13 0 9Z" stroke="none" />
-      </g>
-      <g fill={t.ink} textAnchor="middle" fontFamily="Georgia,serif">
-        <text
-          x="300"
-          y={height - 113}
-          fontSize={Math.min(94, 825 / Math.max(1, caption.length))}
-          letterSpacing="-.035em"
-        >
-          {caption}
-        </text>
-        <text x="300" y={height - 76} fontStyle="italic" fontSize="28">
-          {city.country}
-        </text>
-      </g>
-      <g stroke={t.ink} strokeWidth=".9">
-        <path d={`M238 ${height - 51}h52m20 0h52`} />
-        <path d={`M300 ${height - 55}l4 4-4 4-4-4z`} fill={t.ink} />
-      </g>
-      <text
-        x="300"
-        y={height - 26}
-        textAnchor="middle"
-        fontFamily="monospace"
-        letterSpacing="1.6"
-        fontSize="11"
-        fill={t.ink}
-      >
-        {lat} · {lon}
-      </text>
-      <text
-        x="300"
-        y={height - 8}
-        fontFamily="sans-serif"
-        textAnchor="middle"
-        fontSize="5.8"
-        fill={t.ink}
-      >
-        © OpenStreetMap contributors · openstreetmap.org/copyright ·
-        OpenMapTiles · OpenFreeMap
-      </text>
+          <text
+            x="300"
+            y={height - (template === "Gallery" ? 64 : 43) * letteringScale}
+            fontSize={Math.min(
+              31 * letteringScale,
+              680 / Math.max(1, Array.from(caption).length),
+            )}
+            fontWeight="600"
+            letterSpacing={template === "Gallery" ? "0.115em" : ".19em"}
+          >
+            {caption.toLocaleUpperCase()}
+          </text>
+          <text
+            x="300"
+            y={height - (template === "Gallery" ? 42 : 21) * letteringScale}
+            fontSize={(template === "Gallery" ? 16 : 11.5) * letteringScale}
+            letterSpacing={template === "Gallery" ? ".19em" : ".08em"}
+          >
+            {city.country.toLocaleUpperCase()}
+          </text>
+          {template === "Gallery" && (
+            <text
+              x="300"
+              y={height - 22 * letteringScale}
+              fontSize={11.5 * letteringScale}
+              letterSpacing=".095em"
+              fill={t.ink}
+              opacity=".51"
+            >
+              {lat} / {lon}
+            </text>
+          )}
+        </g>
+      )}
+      {template === "Masthead" && (
+        <g fill={t.ink} transform={`scale(${letteringScale})`}>
+          <text
+            x={printMargin}
+            y="34"
+            fontFamily="Georgia,serif"
+            letterSpacing="2.6"
+            fontSize="10.5"
+          >
+            {city.country.toLocaleUpperCase()}
+          </text>
+          <text
+            x={printMargin - 2}
+            y="107"
+            fontFamily="Georgia,serif"
+            fontSize={titleSize}
+            letterSpacing="-.04em"
+          >
+            {caption}
+          </text>
+          <g
+            textAnchor="end"
+            fontFamily="monospace"
+            fontSize="9"
+            letterSpacing="1"
+          >
+            <text x={right} y="91">
+              {lat}
+            </text>
+            <text x={right} y="107">
+              {lon}
+            </text>
+          </g>
+          <path
+            d={`M${printMargin} 126H${right}`}
+            stroke={t.ink}
+            strokeWidth=".65"
+          />
+        </g>
+      )}
     </svg>
   );
 }
