@@ -100,6 +100,8 @@
   border-radius: 5px;
   font-size: 13px;
   font-weight: 600;
+  color: inherit;
+  text-decoration: none;
 }
 .cacheTrigger:hover {
   background: #ffffff1a;
@@ -536,93 +538,6 @@
   color: #f5f5f5;
   width: 100%;
 }
-.cacheDialog {
-  width: min(570px, 94vw);
-  max-height: 88dvh;
-}
-.cacheDialog p {
-  margin: 8px 0 14px;
-}
-.cacheActions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-.cacheActions strong {
-  margin-right: auto;
-}
-.cacheButton {
-  min-height: 30px;
-  padding: 4px 9px;
-  border: 1px solid var(--line);
-  border-radius: 4px;
-  font-size: 12px;
-}
-.cacheButton:hover:enabled {
-  background: #f2f2f2;
-}
-.cacheStatus {
-  margin: 8px 0;
-  color: var(--muted);
-  font-size: 12px;
-}
-.cacheStatus:empty {
-  display: none;
-}
-.cacheSection {
-  margin-block: 10px;
-  padding: 10px;
-  border: 1px solid var(--line);
-  border-radius: 4px;
-}
-.cacheDialog summary {
-  cursor: pointer;
-  white-space: normal;
-}
-.cacheSectionSize {
-  display: inline-block;
-  margin-inline-start: 8px;
-  color: var(--muted);
-  font-size: 12px;
-}
-.cacheDialog .cacheFilter {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-right: auto;
-  font-size: 12px;
-}
-.cacheFilter select {
-  margin: 0;
-  padding: 4px;
-}
-.cacheTable {
-  width: 100%;
-  margin: 10px 0;
-  border-collapse: collapse;
-  font-size: 12px;
-  text-align: left;
-}
-.cacheTable th,
-.cacheTable td {
-  padding: 6px 4px;
-  border-bottom: 1px solid var(--line);
-  vertical-align: top;
-}
-.cacheTable th:last-child,
-.cacheTable td:last-child {
-  text-align: right;
-}
-.cacheTable small,
-.cacheTable time {
-  display: block;
-  margin-top: 2px;
-  color: var(--muted);
-}
-.cacheTable td:nth-child(2) {
-  white-space: nowrap;
-}
 @media (min-width: 1500px) {
   .layout {
     grid-template-columns: 350px minmax(0, 1fr);
@@ -754,9 +669,6 @@
   .headerMapInfo {
     order: 1;
     width: 100%;
-  }
-  .cacheDialog {
-    padding: 14px;
   }
 }
 .lettering {

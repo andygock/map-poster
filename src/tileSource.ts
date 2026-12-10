@@ -31,12 +31,12 @@ export async function fetchTile(
       if (!response.ok) throw new Error("Map data is temporarily unavailable.");
       return response.blob();
     },
-    decodeTile,
+    decodeVectorTile,
     signal,
   );
 }
 
-async function decodeTile(blob: Blob) {
+export async function decodeVectorTile(blob: Blob) {
   let bytes = new Uint8Array(await blob.arrayBuffer());
   // Fetch ordinarily decodes Content-Encoding, but some tile mirrors serve
   // compressed files without the header.

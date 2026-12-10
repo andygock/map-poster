@@ -16,6 +16,8 @@ licensed under Creative Commons Attribution 4.0 International
 (https://creativecommons.org/licenses/by/4.0/). The cities1000 and
 admin1CodesASCII extracts were reduced to names, coordinates, population, and
 region information, then split by the first character of the name.
+The cache manager's place reference is derived from the same index by keeping
+the largest indexed settlement in each half-degree latitude/longitude cell.
 
 Geometry uses Web Mercator projected into a 1000 by 800 SVG viewBox. It contains
 selected roads, parks, and waterways for the central areas of each city.

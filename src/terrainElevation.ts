@@ -4,7 +4,7 @@ import type { TilePosition } from "./tileSource";
 export type TerrainElevation = (worldX: number, worldY: number) => number;
 
 const endpoint = "https://s3.amazonaws.com/elevation-tiles-prod/terrarium";
-const tilePixels = 256;
+export const tilePixels = 256;
 const maximumZoom = 14;
 const tileBudget = 64;
 const batchSize = 6;
@@ -81,7 +81,7 @@ async function loadTile(key: string, signal: AbortSignal) {
   return elevations;
 }
 
-async function decodeTerrainTile(blob: Blob, signal: AbortSignal) {
+export async function decodeTerrainTile(blob: Blob, signal: AbortSignal) {
   signal.throwIfAborted();
   const bitmap = await createImageBitmap(blob, {
     colorSpaceConversion: "none",

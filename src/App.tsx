@@ -1,26 +1,9 @@
-import { embedAntiqueFont, waitForAntiqueFont } from "./antiqueFont";
-import { artworkBox, printPalette, supportsMapBorder } from "./artwork";
-import { isHistoricTheme } from "./historicStyles";
-import { isPlateTheme } from "./PlateMap";
-import { setPrintResolution } from "./printResolution";
-import {
-  maximumHeightScale,
-  maximumReliefPitch,
-  reliefPan,
-} from "./reliefProjection";
-import {
-  homeCamera,
-  narrowestRelief,
-  reliefHomeWidth,
-  useBuildingView,
-  widestRelief,
-} from "./useBuildingView";
-import "@fontsource-variable/inter/wght.css";
 import {
   ArrowDownToLine,
   Check,
   ChevronDown,
   Crosshair,
+  Database,
   Globe2,
   Hand,
   Minus,
@@ -40,12 +23,15 @@ import {
   useRef,
   useState,
 } from "react";
+import { Link } from "wouter";
 import { ActivityStatus, startActivity } from "./ActivityStatus";
-import { CacheManager } from "./CacheManager";
+import { embedAntiqueFont, waitForAntiqueFont } from "./antiqueFont";
+import { artworkBox, printPalette, supportsMapBorder } from "./artwork";
 import { CartoucheHandle } from "./CartoucheHandle";
 import { CityPicker } from "./CityPicker";
 import { centreCartouche } from "./cartouchePosition";
 import { assetDataUrl } from "./exportAsset";
+import { isHistoricTheme } from "./historicStyles";
 import { MapGestures } from "./MapGestures";
 import { loadDetailedRoads, mapWidthMetres } from "./maps";
 import {
@@ -57,11 +43,29 @@ import {
   printRoadFrame,
   viewportZoomLevel,
 } from "./mapView";
+import { isPlateTheme } from "./PlateMap";
 import { coordinates, Poster } from "./Poster";
 import { formats, themes } from "./palette";
-import { defaultPoster, maximumTitleLength } from "./posterConfig";
+import {
+  defaultPoster,
+  maximumTitleLength,
+  writePosterConfig,
+} from "./posterConfig";
+import { setPrintResolution } from "./printResolution";
+import {
+  maximumHeightScale,
+  maximumReliefPitch,
+  reliefPan,
+} from "./reliefProjection";
 import styles from "./studio.module.css";
 import { TemplatePicker } from "./TemplatePicker";
+import {
+  homeCamera,
+  narrowestRelief,
+  reliefHomeWidth,
+  useBuildingView,
+  widestRelief,
+} from "./useBuildingView";
 import { useMapFrame } from "./useMapFrame";
 import { usePosterConfig } from "./usePosterConfig";
 import { useRasterProof } from "./useRasterProof";
@@ -392,6 +396,11 @@ export default function App() {
       setExporting(false);
     }
   }
+  const studioLocation = new URL(window.location.href);
+  studioLocation.search = writePosterConfig(
+    studioLocation.searchParams,
+    config,
+  ).toString();
   return (
     <div className={styles.app}>
       <header className={styles.header}>
@@ -420,7 +429,25 @@ export default function App() {
                 {fetchingRoads ? "Fetching high detail…" : "Fetch high detail"}
               </button>
             ))}
-          <CacheManager />
+          <Link
+            href={`/cache${studioLocation.search}`}
+            className={styles.cacheTrigger}
+            aria-label="Manage cached data"
+            title="Manage cached data"
+            onClick={() => {
+              if (studioLocation.search !== window.location.search) {
+                window.history.replaceState(
+                  window.history.state,
+                  "",
+                  studioLocation,
+                );
+              }
+              window.scrollTo(0, 0);
+            }}
+          >
+            <Database size={16} />
+            <span>Cache</span>
+          </Link>
           <button
             type="button"
             className={styles.export}

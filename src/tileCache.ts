@@ -13,6 +13,11 @@ export interface CachedTile {
   savedAt: number;
 }
 
+export type CacheRemoval =
+  | { all: true }
+  | { section: TileCacheSection }
+  | { tiles: CachedTile[] };
+
 let connection: Promise<IDBDatabase> | undefined;
 
 function openCache() {
@@ -66,10 +71,14 @@ export async function listCachedTiles(): Promise<CachedTile[]> {
   return resultOf(db.transaction("tiles").objectStore("tiles").getAll());
 }
 
-export async function clearCachedTiles(
-  section?: TileCacheSection,
-  id?: string,
-) {
+export async function readCachedTilePayload(id: string) {
+  const db = await openCache();
+  return resultOf<Blob | undefined>(
+    db.transaction("payloads").objectStore("payloads").get(id),
+  );
+}
+
+export async function clearCachedTiles(removal: CacheRemoval) {
   const db = await openCache();
   const transaction = db.transaction(
     ["tiles", "payloads", "revisions"],
@@ -84,12 +93,23 @@ export async function clearCachedTiles(
     payloads.delete(key);
   };
 
-  if (!section) {
+  const affected = new Set<TileCacheSection>();
+  if ("all" in removal) {
     tiles.clear();
     payloads.clear();
-  } else if (id) {
-    remove(id);
+    for (const section of Object.keys(
+      tileCacheSections,
+    ) as TileCacheSection[]) {
+      affected.add(section);
+    }
+  } else if ("tiles" in removal) {
+    for (const tile of removal.tiles) {
+      remove(tile.id);
+      affected.add(tile.section);
+    }
   } else {
+    const { section } = removal;
+    affected.add(section);
     const keys = tiles.index("section").getAllKeys(section);
     keys.onsuccess = () => {
       for (const key of keys.result) remove(key);
@@ -97,10 +117,9 @@ export async function clearCachedTiles(
   }
 
   // Invalidate downloads already in flight, including those in other tabs.
-  for (const affected of section ? [section] : Object.keys(tileCacheSections)) {
-    const current = revisions.get(affected);
-    current.onsuccess = () =>
-      revisions.put((current.result ?? 0) + 1, affected);
+  for (const section of affected) {
+    const current = revisions.get(section);
+    current.onsuccess = () => revisions.put((current.result ?? 0) + 1, section);
   }
   await done;
 }
