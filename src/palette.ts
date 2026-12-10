@@ -21,6 +21,7 @@ export const themes = [
   },
   {
     name: "Midnight",
+    wireInk: "#ede8da",
     land: "#202f40",
     minor: "#687685",
     main: "#d2b991",

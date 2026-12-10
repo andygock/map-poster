@@ -350,6 +350,17 @@
   text-transform: uppercase;
   letter-spacing: 1.2px;
 }
+.wireframe {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0 auto 0 8px;
+  cursor: pointer;
+}
+.wireframe input {
+  margin: 0;
+  accent-color: var(--ink);
+}
 .previewHead span {
   display: flex;
   align-items: center;

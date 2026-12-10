@@ -53,6 +53,7 @@ export default function App() {
     camera,
     orbiting,
     angled,
+    wireframe,
     reliefWidth,
     view,
     caption,
@@ -92,6 +93,7 @@ export default function App() {
     reliefWidth,
     aspect,
     t,
+    wireframe,
     camera,
     dragging,
   );
@@ -449,6 +451,18 @@ export default function App() {
                 3D
               </button>
             </fieldset>
+            {angled && (
+              <label className={styles.wireframe}>
+                <input
+                  type="checkbox"
+                  checked={wireframe}
+                  onChange={(event) =>
+                    setField("wireframe", event.currentTarget.checked)
+                  }
+                />
+                Wireframe
+              </label>
+            )}
             <span>
               {size.name} <em>/</em> {orientation}
             </span>

@@ -51,6 +51,7 @@ export function useBuildingView(
   width: number,
   aspect: number,
   theme: Theme,
+  wireframe: boolean,
   camera: Camera,
   dragging: boolean,
 ) {
@@ -62,6 +63,7 @@ export function useBuildingView(
       widthMetres: width,
       aspect,
       theme,
+      wireframe,
       ...camera,
       city,
       cityId: id,
@@ -73,11 +75,12 @@ export function useBuildingView(
         aspect,
         theme.name,
         theme.land,
+        wireframe,
         camera.bearing,
         camera.pitch,
       ].join("/"),
     }),
-    [id, lat, lon, width, aspect, theme, city, camera],
+    [id, lat, lon, width, aspect, theme, wireframe, city, camera],
   );
   const [proof, setProof] = useState<Proof | null>(null);
   const [failure, setFailure] = useState<string | null>(null);

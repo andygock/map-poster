@@ -272,8 +272,8 @@ function materials(theme: Theme) {
   const darkWall = mix(roof, theme.ink, 0.62);
   return {
     land: theme.land,
-    constructionLine: theme.constructionLine,
-    roofLine: theme.ink,
+    constructionLine: theme.constructionLine ?? theme.wireInk ?? theme.ink,
+    roofLine: theme.wireInk ?? theme.ink,
     water: theme.water,
     parks: theme.parks,
     lanes: mix(theme.minor, theme.paper, 0.47),
@@ -559,6 +559,7 @@ function addBuildings(
   position: TilePosition,
   frame: Frame,
   colours: Materials,
+  wireframe: boolean,
   buildings: Building[],
   shadows: string[],
 ) {
@@ -584,7 +585,7 @@ function addBuildings(
         frame.height,
       );
     const castsShadow = (bounds: Bounds) =>
-      !colours.constructionLine &&
+      !wireframe &&
       Math.hypot(dx, dy) >= 0.85 &&
       intersects(
         {
@@ -620,7 +621,7 @@ function addBuildings(
           // Along the same sight line, a footprint lower in camera space is closer.
           depth: outlineBounds.bottom,
           elevation: metres,
-          svg: colours.constructionLine
+          svg: wireframe
             ? constructionSvg(
                 footprint,
                 ground,
@@ -698,14 +699,22 @@ export async function buildRelief(
       signal?.throwIfAborted();
       const position = batch[offset];
       addGround(tile, position, frame, layers);
-      addBuildings(tile, position, frame, colours, buildings, shadows);
+      addBuildings(
+        tile,
+        position,
+        frame,
+        colours,
+        options.wireframe,
+        buildings,
+        shadows,
+      );
       report?.(++completed, positions.length);
     }
   }
 
   const roadWidth = Math.max(1.2, Math.min(9, frame.unitsPerMetre * 6));
-  const grid = colours.constructionLine
-    ? draftingGrid(frame, colours.constructionLine)
+  const grid = options.theme.constructionLine
+    ? draftingGrid(frame, options.theme.constructionLine)
     : "";
   const ground = `<rect width="${width}" height="${frame.height}" fill="${colours.land}"/>${grid}<path d="${layers.parks.join("")}" fill="${colours.parks}"/><path d="${layers.water.join("")}" fill="${colours.water}"/><g fill="none" stroke-linecap="round" stroke-linejoin="round" transform="scale(1 ${frame.view.ground})"><path d="${layers.lanes.join("")}" stroke="${colours.lanes}" stroke-width="${number(roadWidth * 0.47)}"/><path d="${layers.streets.join("")}" stroke="${colours.streets}" stroke-width="${number(roadWidth * 0.73)}"/><path d="${layers.arteries.join("")}" stroke="${colours.arteries}" stroke-width="${number(roadWidth)}"/></g>`;
   const softShadow = `<use href="#relief-shadow" transform="translate(${number(frame.shadow.x * 2)} ${number(frame.shadow.y * 2)})" opacity=".065"/>`;

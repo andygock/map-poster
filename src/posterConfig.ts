@@ -26,6 +26,7 @@ export type PosterConfig = {
   camera: Camera;
   orbiting: boolean;
   angled: boolean;
+  wireframe: boolean;
   reliefWidth: number;
   view: MapView;
   caption: string;
@@ -42,6 +43,7 @@ export const defaultPoster: PosterConfig = {
   camera: homeCamera,
   orbiting: true,
   angled: false,
+  wireframe: false,
   reliefWidth: reliefHomeWidth,
   view: homeView,
   caption: "",
@@ -107,6 +109,9 @@ export function readPosterConfig(params: URLSearchParams): PosterConfig {
     },
     orbiting: params.get("drag") !== "pan",
     angled: params.get("view") === "3d",
+    wireframe: params.has("wireframe")
+      ? params.get("wireframe") === "1"
+      : params.get("view") === "3d" && params.get("theme") === "Cyanotype",
     reliefWidth:
       readNumber(params, "width", narrowestRelief, widestRelief) ??
       reliefHomeWidth,
@@ -157,6 +162,12 @@ export function writePosterConfig(
     bearing: camera.bearing === homeCamera.bearing ? undefined : camera.bearing,
     pitch: camera.pitch === homeCamera.pitch ? undefined : camera.pitch,
     drag: config.orbiting ? undefined : "pan",
+    // Older Cyanotype 3D links implicitly used wireframe buildings.
+    wireframe: config.wireframe
+      ? 1
+      : config.angled && themes[config.theme].name === "Cyanotype"
+        ? 0
+        : undefined,
     view: config.angled ? "3d" : undefined,
     width:
       config.reliefWidth === reliefHomeWidth ? undefined : config.reliefWidth,

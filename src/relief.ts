@@ -12,6 +12,7 @@ export interface ReliefOptions {
   widthMetres: number;
   aspect: number;
   theme: Theme;
+  wireframe: boolean;
   bearing: number;
   pitch: number;
 }
