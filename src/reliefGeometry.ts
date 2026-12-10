@@ -228,7 +228,7 @@ function path(points: Point[], close = true) {
   return `M${points.map(({ x, y }) => `${number(x)} ${number(y)}`).join(" ")}${close ? "Z" : ""}`;
 }
 
-function category(
+export function category(
   layerName: string,
   feature: VectorTileFeature,
 ): GroundLayer | undefined {
@@ -266,13 +266,12 @@ function mix(a: string, b: string, weight: number) {
   return `#${channels.join("")}`;
 }
 
-function materials(theme: Theme) {
+export function materials(theme: Theme) {
   const roof = mix(theme.paper, theme.land, 0.18);
   const litWall = mix(roof, theme.ink, 0.32);
   const darkWall = mix(roof, theme.ink, 0.62);
   return {
     land: theme.land,
-    constructionLine: theme.constructionLine ?? theme.wireInk ?? theme.ink,
     roofLine: theme.wireInk ?? theme.ink,
     water: theme.water,
     parks: theme.parks,
@@ -307,8 +306,8 @@ function addGround(
     const layer = tile.layers[name];
     if (!layer) continue;
     const ground = groundFor(position, layer.extent, frame);
-    // Keep nearby ground from loaded tiles for the oversized navigation preview.
-    const margin = Math.max(width, frame.height) / 2;
+    // Include strokes whose centreline lies just outside the print crop.
+    const margin = 10;
     for (let index = 0; index < layer.length; index++) {
       const feature = layer.feature(index);
       const group = category(name, feature);
@@ -628,7 +627,7 @@ function addBuildings(
                 layer.extent,
                 top,
                 base,
-                colours.constructionLine,
+                colours.roofLine,
                 colours.roofLine,
               )
             : buildingSvg(
@@ -645,27 +644,6 @@ function addBuildings(
       }
     }
   }
-}
-
-function draftingGrid(frame: Frame, line: string) {
-  // Space the ruling in ground metres and anchor it to the tile grid so it
-  // foreshortens, pans and rotates with the drawing.
-  const metres =
-    frame.unitsPerMetre >= 1.5 ? 10 : frame.unitsPerMetre >= 0.6 ? 25 : 50;
-  const step = metres * frame.unitsPerMetre;
-  const major = 5 * step;
-  const tileWidth = frame.metresPerTile * frame.unitsPerMetre;
-  const x = (frame.centreX * tileWidth) % major;
-  const y = (frame.centreY * tileWidth) % major;
-  const { east, south, ground } = frame.view;
-  const tx = width / 2 - east * x - south * y;
-  const ty = frame.height / 2 + (south * x - east * y) * ground;
-  const minorLines = [1, 2, 3, 4]
-    .map(
-      (i) => `M${number(i * step)} 0v${major}M0 ${number(i * step)}h${major}`,
-    )
-    .join("");
-  return `<defs><pattern id="cyanotype-grid" patternUnits="userSpaceOnUse" width="${major}" height="${major}" patternTransform="matrix(${east} ${-south * ground} ${south} ${east * ground} ${tx} ${ty})"><g fill="none" stroke="${line}"><path d="${minorLines}" stroke-width=".5" opacity=".18"/><path d="M0 ${major}V0H${major}" stroke-width="1.6" opacity=".28"/></g></pattern></defs><rect x="${-width / 2}" y="${-frame.height / 2}" width="${width * 2}" height="${frame.height * 2}" fill="url(#cyanotype-grid)"/>`;
 }
 
 export async function buildRelief(
@@ -713,10 +691,7 @@ export async function buildRelief(
   }
 
   const roadWidth = Math.max(1.2, Math.min(9, frame.unitsPerMetre * 6));
-  const grid = options.theme.constructionLine
-    ? draftingGrid(frame, options.theme.constructionLine)
-    : "";
-  const ground = `<rect width="${width}" height="${frame.height}" fill="${colours.land}"/>${grid}<path d="${layers.parks.join("")}" fill="${colours.parks}"/><path d="${layers.water.join("")}" fill="${colours.water}"/><g fill="none" stroke-linecap="round" stroke-linejoin="round" transform="scale(1 ${frame.view.ground})"><path d="${layers.lanes.join("")}" stroke="${colours.lanes}" stroke-width="${number(roadWidth * 0.47)}"/><path d="${layers.streets.join("")}" stroke="${colours.streets}" stroke-width="${number(roadWidth * 0.73)}"/><path d="${layers.arteries.join("")}" stroke="${colours.arteries}" stroke-width="${number(roadWidth)}"/></g>`;
+  const ground = `<rect width="${width}" height="${frame.height}" fill="${colours.land}"/><path d="${layers.parks.join("")}" fill="${colours.parks}"/><path d="${layers.water.join("")}" fill="${colours.water}"/><g fill="none" stroke-linecap="round" stroke-linejoin="round" transform="scale(1 ${frame.view.ground})"><path d="${layers.lanes.join("")}" stroke="${colours.lanes}" stroke-width="${number(roadWidth * 0.47)}"/><path d="${layers.streets.join("")}" stroke="${colours.streets}" stroke-width="${number(roadWidth * 0.73)}"/><path d="${layers.arteries.join("")}" stroke="${colours.arteries}" stroke-width="${number(roadWidth)}"/></g>`;
   const softShadow = `<use href="#relief-shadow" transform="translate(${number(frame.shadow.x * 2)} ${number(frame.shadow.y * 2)})" opacity=".065"/>`;
   const shade = shadows.length
     ? `<defs><path id="relief-shadow" d="${shadows.join("")}" fill="${colours.shadow}"/></defs><use href="#relief-shadow" opacity=".18"/>${softShadow}`
@@ -726,10 +701,8 @@ export async function buildRelief(
     .map((building) => building.svg)
     .join("");
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${frame.height}">${ground}${shade}${blocks}</svg>`;
-  const groundSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${-width / 2} ${-frame.height / 2} ${2 * width} ${2 * frame.height}">${ground}</svg>`;
   return {
     svg,
-    groundSvg,
     count: buildings.filter(({ raised }) => raised).length,
   };
 }

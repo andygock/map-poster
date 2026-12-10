@@ -27,7 +27,6 @@ import {
 } from "lucide-react";
 import { type SetStateAction, useCallback, useRef, useState } from "react";
 import { ActivityStatus, startActivity } from "./ActivityStatus";
-import { CameraControls } from "./CameraControls";
 import { CityPicker } from "./CityPicker";
 import { MapGestures } from "./MapGestures";
 import { mapWidthMetres } from "./maps";
@@ -149,6 +148,7 @@ export default function App() {
     try {
       const printable = svgRef.current.cloneNode(true) as SVGSVGElement;
       printable.querySelector("[data-preview-image]")?.remove();
+      printable.querySelector("[data-ground-preview]")?.remove();
       printable.querySelector("[data-vector-map]")?.removeAttribute("display");
       if (angled && buildings.svg) {
         const reliefNode = printable.querySelector("[data-relief-image]");
@@ -259,15 +259,6 @@ export default function App() {
               {coordinates(frame.centre).join("  ·  ")}
             </div>
           </section>
-          {angled && (
-            <CameraControls
-              camera={camera}
-              setCamera={(next) => setField("camera", next)}
-              orbiting={orbiting}
-              setOrbiting={(next) => setField("orbiting", next)}
-              setDragging={setDragging}
-            />
-          )}
           <section>
             <h2>
               <i>02</i>Colour theme
@@ -313,24 +304,6 @@ export default function App() {
                         strokeWidth="2.5"
                         fill="none"
                       />
-                      {v.constructionLine && (
-                        <g
-                          fill="none"
-                          stroke={v.constructionLine}
-                          strokeWidth="1.1"
-                        >
-                          <path
-                            d="m34 43 23 8 17-11-23-8z"
-                            strokeDasharray="2 2"
-                          />
-                          <path d="M34 43V17m23 34V25m17 15V14M51 32V6" />
-                          <path
-                            d="m34 19 23 8 17-11-23-8z"
-                            stroke={v.ink}
-                            strokeWidth="1.8"
-                          />
-                        </g>
-                      )}
                     </svg>
                     {i === theme && (
                       <b>
@@ -481,6 +454,8 @@ export default function App() {
                   box={box}
                   angled={angled}
                   relief={buildings.image}
+                  camera={camera}
+                  reliefWidth={reliefWidth}
                   inkScale={inkScale}
                   raster={dragging ? raster : undefined}
                   caption={caption.trim() || city.city}
@@ -541,7 +516,9 @@ export default function App() {
           <div className={styles.toolbarRow}>
             <span className={styles.hint}>
               {angled && orbiting ? <Orbit size={12} /> : <Hand size={12} />}
-              {angled && orbiting ? "Drag to orbit" : "Drag to pan"}
+              {angled && orbiting
+                ? "Drag to orbit · Shift-drag to pan"
+                : "Drag to pan"}
             </span>
             <div className={styles.tools}>
               <button

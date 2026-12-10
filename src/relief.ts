@@ -19,7 +19,6 @@ export interface ReliefOptions {
 
 export interface ReliefArtwork {
   svg: string;
-  groundSvg: string;
   count: number;
 }
 

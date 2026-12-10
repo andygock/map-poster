@@ -18,33 +18,7 @@ type Proof = {
   url: string;
   svg: string;
   count: number;
-  groundUrl: string;
 };
-const radians = Math.PI / 180;
-
-/** Match the old ground plane to the moving camera between worker drawings. */
-function proofTransform(old: Scene, next: Scene) {
-  const metres = 40_075_016.686 / 360;
-  const east =
-    (((old.lon - next.lon + 540) % 360) - 180) *
-    metres *
-    Math.cos(next.lat * radians);
-  const south = (next.lat - old.lat) * metres;
-  const heading = next.bearing * radians,
-    turn = (next.bearing - old.bearing) * radians;
-  const dx =
-    ((east * Math.cos(heading) + south * Math.sin(heading)) * 1000) /
-    next.widthMetres;
-  const oldPitch = Math.cos(old.pitch * radians),
-    newPitch = Math.cos(next.pitch * radians);
-  const dy =
-    ((-east * Math.sin(heading) + south * Math.cos(heading)) *
-      newPitch *
-      1000) /
-    next.widthMetres;
-  const scale = old.widthMetres / next.widthMetres;
-  return `translate(${500 + dx} ${500 / next.aspect + dy}) scale(${scale}) matrix(${Math.cos(turn)} ${-Math.sin(turn) * newPitch} ${Math.sin(turn) / oldPitch} ${(Math.cos(turn) * newPitch) / oldPitch} 0 0) translate(-500 ${-500 / old.aspect})`;
-}
 export function useBuildingView(
   enabled: boolean,
   centre: City,
@@ -109,7 +83,6 @@ export function useBuildingView(
           svg: result.svg,
           count: result.count,
           url: imageUrl(result.svg),
-          groundUrl: imageUrl(result.groundSvg),
         });
         setFailure(null);
         job.finish(
@@ -135,21 +108,13 @@ export function useBuildingView(
     () => () => {
       if (proof) {
         URL.revokeObjectURL(proof.url);
-        URL.revokeObjectURL(proof.groundUrl);
       }
     },
     [proof],
   );
   const active = enabled && proof?.scene.cityId === id ? proof : null;
-  const moving = dragging || finalKey !== scene.key;
-  const image = active
-    ? {
-        url: moving ? active.groundUrl : active.url,
-        overscan: moving,
-        height: 1000 / active.scene.aspect,
-        transform: proofTransform(active.scene, scene),
-      }
-    : undefined;
+  const image =
+    active && !dragging && finalKey === scene.key ? active.url : undefined;
   return {
     image,
     svg: active?.svg,

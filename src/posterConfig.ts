@@ -162,12 +162,7 @@ export function writePosterConfig(
     bearing: camera.bearing === homeCamera.bearing ? undefined : camera.bearing,
     pitch: camera.pitch === homeCamera.pitch ? undefined : camera.pitch,
     drag: config.orbiting ? undefined : "pan",
-    // Older Cyanotype 3D links implicitly used wireframe buildings.
-    wireframe: config.wireframe
-      ? 1
-      : config.angled && themes[config.theme].name === "Cyanotype"
-        ? 0
-        : undefined,
+    wireframe: config.wireframe ? 1 : undefined,
     view: config.angled ? "3d" : undefined,
     width:
       config.reliefWidth === reliefHomeWidth ? undefined : config.reliefWidth,

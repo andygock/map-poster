@@ -6,8 +6,10 @@ import {
   printMargin,
   type Template,
 } from "./artwork";
+import { GroundPreview } from "./GroundPreview";
 import type { City, MapGeometry } from "./maps";
 import type { Theme } from "./palette";
+import type { Camera } from "./useBuildingView";
 
 export function coordinates(c: City) {
   return [
@@ -48,18 +50,14 @@ function Streets({
   );
 }
 
-export type ReliefImage = {
-  url: string;
-  overscan: boolean;
-  transform: string;
-  height: number;
-};
 type Props = {
   template: Template;
   box: MapBox;
   raster?: string;
   inkScale: number;
-  relief?: ReliefImage;
+  relief?: string;
+  camera: Camera;
+  reliefWidth: number;
   angled: boolean;
   caption: string;
   city: City;
@@ -78,6 +76,8 @@ export function Poster({
   raster,
   inkScale,
   relief,
+  camera,
+  reliefWidth,
   angled,
   caption,
   city,
@@ -156,27 +156,30 @@ export function Poster({
           fill={t.land}
         />
         {angled ? (
-          relief && (
-            <svg
-              aria-hidden="true"
-              x={box.x}
-              y={mapTop}
-              width={mapWidth}
-              height={mapHeight}
-              viewBox={`0 0 1000 ${(1000 * mapHeight) / mapWidth}`}
-            >
-              <g transform={relief.transform}>
-                <image
-                  data-relief-image=""
-                  href={relief.url}
-                  x={relief.overscan ? -500 : 0}
-                  y={relief.overscan ? -relief.height / 2 : 0}
-                  width={relief.overscan ? 2000 : 1000}
-                  height={relief.height * (relief.overscan ? 2 : 1)}
-                />
-              </g>
-            </svg>
-          )
+          <svg
+            aria-hidden="true"
+            x={box.x}
+            y={mapTop}
+            width={mapWidth}
+            height={mapHeight}
+            viewBox={`0 0 1000 ${(1000 * mapHeight) / mapWidth}`}
+          >
+            <GroundPreview
+              centre={centre}
+              camera={camera}
+              widthMetres={reliefWidth}
+              height={(1000 * mapHeight) / mapWidth}
+              theme={t}
+            />
+            {relief && (
+              <image
+                data-relief-image=""
+                href={relief}
+                width="1000"
+                height={(1000 * mapHeight) / mapWidth}
+              />
+            )}
+          </svg>
         ) : (
           <svg
             aria-hidden="true"
