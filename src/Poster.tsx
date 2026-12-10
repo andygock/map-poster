@@ -68,6 +68,7 @@ type Props = {
   template: Template;
   cartouchePosition: CartouchePosition;
   showHeaderRule: boolean;
+  showMapBorder: boolean;
   box: MapBox;
   raster?: string;
   inkScale: number;
@@ -92,6 +93,7 @@ export function Poster({
   template,
   cartouchePosition,
   showHeaderRule,
+  showMapBorder,
   raster,
   inkScale,
   relief,
@@ -114,6 +116,8 @@ export function Poster({
     mapWidth = box.width,
     mapTop = box.y;
   const letteringScale = Math.min(1, height / 600);
+  const borderGap = 5 * letteringScale;
+  const citylineBottom = height - (showMapBorder ? 21 * letteringScale : 0);
   const [lat, lon] = coordinates(centre);
   const design = isPrintLayout(template)
     ? printDesign(template, height, cartouchePosition)
@@ -234,6 +238,24 @@ export function Poster({
           </svg>
         )}
       </g>
+      {showMapBorder && (
+        <g fill="none" stroke={t.ink}>
+          <rect
+            x={box.x - borderGap}
+            y={box.y - borderGap}
+            width={box.width + 2 * borderGap}
+            height={box.height + 2 * borderGap}
+            strokeWidth={0.85 * letteringScale}
+          />
+          <rect
+            x={box.x}
+            y={box.y}
+            width={box.width}
+            height={box.height}
+            strokeWidth={0.7 * letteringScale}
+          />
+        </g>
+      )}
       {design && isPrintLayout(template) && (
         <PrintLettering
           fontFamily={serif}
@@ -256,7 +278,7 @@ export function Poster({
         >
           <text
             x="300"
-            y={height - 43 * letteringScale}
+            y={citylineBottom - 43 * letteringScale}
             fontSize={Math.min(
               31 * letteringScale,
               680 / Math.max(1, Array.from(caption).length),
@@ -268,7 +290,7 @@ export function Poster({
           </text>
           <text
             x="300"
-            y={height - 21 * letteringScale}
+            y={citylineBottom - 21 * letteringScale}
             fontSize={11.5 * letteringScale}
             letterSpacing=".08em"
           >

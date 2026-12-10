@@ -1,5 +1,5 @@
 import { embedAntiqueFont, waitForAntiqueFont } from "./antiqueFont";
-import { artworkBox, printPalette } from "./artwork";
+import { artworkBox, printPalette, supportsMapBorder } from "./artwork";
 import { isHistoricTheme } from "./historicStyles";
 import { isPlateTheme } from "./PlateMap";
 import { setPrintResolution } from "./printResolution";
@@ -60,6 +60,7 @@ export default function App() {
     template,
     cartouchePosition,
     showHeaderRule,
+    showMapBorder,
     landscape,
     camera,
     orbiting,
@@ -89,7 +90,9 @@ export default function App() {
     size = landscape ? { ...stock, w: stock.h, h: stock.w } : stock;
   const orientation =
     size.w === size.h ? "Square" : size.w > size.h ? "Landscape" : "Portrait";
-  const box = artworkBox((600 * size.h) / size.w, template);
+  const mapBorderAvailable = supportsMapBorder(template);
+  const mapBorder = mapBorderAvailable && showMapBorder;
+  const box = artworkBox((600 * size.h) / size.w, template, mapBorder);
   // Convert sheet-space ink widths into the currently loaded geometry's units.
   // Increase separation gently at street level, where fewer roads share the sheet.
   const closeDetail = Math.max(1, zoom ** 0.24);
@@ -398,6 +401,18 @@ export default function App() {
               value={template}
               onChange={(next) => setField("template", next)}
             />
+            {mapBorderAvailable && (
+              <label className={styles.layoutDetail}>
+                <input
+                  type="checkbox"
+                  checked={showMapBorder}
+                  onChange={({ currentTarget }) =>
+                    setField("showMapBorder", currentTarget.checked)
+                  }
+                />
+                Show map border
+              </label>
+            )}
             {template === "Cartouche" && (
               <div className={styles.plaqueControls}>
                 <span>Drag the plaque to position it.</span>
@@ -597,6 +612,7 @@ export default function App() {
                   template={template}
                   cartouchePosition={cartouchePosition}
                   showHeaderRule={showHeaderRule}
+                  showMapBorder={mapBorder}
                   box={box}
                   angled={angled}
                   relief={buildings.image}

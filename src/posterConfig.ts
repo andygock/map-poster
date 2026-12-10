@@ -26,6 +26,7 @@ export type PosterConfig = {
   template: Template;
   cartouchePosition: CartouchePosition;
   showHeaderRule: boolean;
+  showMapBorder: boolean;
   landscape: boolean;
   camera: Camera;
   orbiting: boolean;
@@ -48,6 +49,7 @@ export const defaultPoster: PosterConfig = {
   template: "Cityline",
   cartouchePosition: centreCartouche,
   showHeaderRule: true,
+  showMapBorder: false,
   landscape: false,
   camera: homeCamera,
   orbiting: true,
@@ -95,7 +97,8 @@ export function readPosterConfig(params: URLSearchParams): PosterConfig {
   const city = readCity(params);
   const restoreLayout = (name: string | null) =>
     name === "Spine" ? "Headpiece" : name;
-  const template = restoreLayout(params.get("template"));
+  const gallery = params.get("template") === "Gallery";
+  const template = gallery ? "Cityline" : restoreLayout(params.get("template"));
   const plain = params.get("plain")?.split(",").map(restoreLayout);
   const { originY, unit } = mapProjection(city);
   const y = readNumber(
@@ -121,6 +124,7 @@ export function readPosterConfig(params: URLSearchParams): PosterConfig {
     template:
       templates.find((entry) => entry === template) ?? defaultPoster.template,
     showHeaderRule: !plain?.includes("Headpiece"),
+    showMapBorder: gallery || params.get("border") === "1",
     landscape: params.get("landscape") === "1",
     camera: {
       bearing:
@@ -188,6 +192,7 @@ export function writePosterConfig(
     template:
       config.template === defaultPoster.template ? undefined : config.template,
     plain: config.showHeaderRule ? undefined : "Headpiece",
+    border: config.showMapBorder ? 1 : undefined,
     plaqueX:
       config.cartouchePosition.x === centreCartouche.x
         ? undefined

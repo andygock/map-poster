@@ -14,16 +14,28 @@ export type Template = (typeof templates)[number];
 export const minorRoadWidth = 0.48;
 export const mainRoadWidth = 0.92;
 
+export function supportsMapBorder(template: Template) {
+  return template === "Map only" || template === "Cityline";
+}
+
 /** All coordinates are on a 600-unit sheet. Use the same crop for input, drawing and export. */
-export function artworkBox(height: number, template: Template): MapBox {
+export function artworkBox(
+  height: number,
+  template: Template,
+  showMapBorder = false,
+): MapBox {
   if (isPrintLayout(template)) return printDesign(template, height).box;
   const s = Math.min(1, height / 600);
-  switch (template) {
-    case "Map only":
-      return { x: 0, y: 0, width: 600, height };
-    case "Cityline":
-      return { x: 0, y: 0, width: 600, height: height - 88 * s };
-  }
+  const inset = showMapBorder ? 46 * s : 0;
+  // The framed Cityline uses the former Gallery crop, with a caption area below.
+  const bottom =
+    template === "Cityline" ? (showMapBorder ? 111 : 88) * s : inset;
+  return {
+    x: inset,
+    y: inset,
+    width: 600 - 2 * inset,
+    height: height - inset - bottom,
+  };
 }
 const citylineCarbon: Theme = {
   name: "Carbon",
