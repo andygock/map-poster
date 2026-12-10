@@ -1,10 +1,10 @@
 import type { jsPDF } from "jspdf";
 import "./antiqueFont.css";
-import licence from "../public/fonts/im-fell-english/OFL.txt?raw";
 import { assetDataUrl } from "./exportAsset";
 
 const family = "IM FELL English";
 const svgNamespace = "http://www.w3.org/2000/svg";
+const fontDirectory = `${import.meta.env.BASE_URL}fonts/im-fell-english/`;
 const faces = [
   { style: "normal", filename: "IMFeENrm28P.ttf" },
   { style: "italic", filename: "IMFeENit28P.ttf" },
@@ -24,17 +24,20 @@ async function readFontFaces() {
   return Promise.all(
     faces.map(async (face) => ({
       ...face,
-      data: await assetDataUrl(
-        `${import.meta.env.BASE_URL}fonts/im-fell-english/${face.filename}`,
-      ),
+      data: await assetDataUrl(`${fontDirectory}${face.filename}`),
     })),
   );
 }
 
 export async function embedAntiqueFont(svg: SVGSVGElement) {
-  const fontFaces = await readFontFaces();
+  const licenceUrl = `${fontDirectory}OFL.txt`;
+  const [fontFaces, licenceResponse] = await Promise.all([
+    readFontFaces(),
+    fetch(licenceUrl),
+  ]);
+  if (!licenceResponse.ok) throw new Error(`Could not load ${licenceUrl}`);
   const metadata = svg.ownerDocument.createElementNS(svgNamespace, "metadata");
-  metadata.textContent = licence;
+  metadata.textContent = await licenceResponse.text();
   const stylesheet = svg.ownerDocument.createElementNS(svgNamespace, "style");
   // An exported SVG can also be decoded as an image, where external fonts are blocked.
   stylesheet.textContent = fontFaces

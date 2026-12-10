@@ -31,6 +31,7 @@ import {
 } from "./ActivityStatus";
 import { embedAntiqueFont, waitForAntiqueFont } from "./antiqueFont";
 import { artworkBox, printPalette, supportsMapBorder } from "./artwork";
+import terrainCreditsUrl from "./assets/terrain-credits.txt?url&no-inline";
 import { CartoucheHandle } from "./CartoucheHandle";
 import { CityPicker } from "./CityPicker";
 import { centreCartouche } from "./cartouchePosition";
@@ -744,11 +745,7 @@ export default function App() {
               {angled && terrainScale > 0 && (
                 <small>
                   Elevation from Mapzen ·{" "}
-                  <a
-                    href={`${import.meta.env.BASE_URL}terrain-credits.txt`}
-                    target="_blank"
-                    rel="noreferrer"
-                  >
+                  <a href={terrainCreditsUrl} target="_blank" rel="noreferrer">
                     Terrain data credits
                   </a>
                 </small>
@@ -1034,8 +1031,8 @@ export default function App() {
         {angled && terrainScale > 0 && (
           <a
             className={styles.creditLink}
-            href={`${import.meta.env.BASE_URL}terrain-credits.txt`}
-            download
+            href={terrainCreditsUrl}
+            download="terrain-credits.txt"
           >
             Download terrain credits
           </a>

@@ -1,8 +1,8 @@
 import { type Ref, useEffect, useMemo, useState } from "react";
-import terrainCredits from "../public/terrain-credits.txt?raw";
 import { antiqueFamily, waitForAntiqueFont } from "./antiqueFont";
 import { type MapBox, streetInk, type Template } from "./artwork";
 import antiquePaper from "./assets/antique-paper.png";
+import terrainCredits from "./assets/terrain-credits.txt?raw";
 import type { CartouchePosition } from "./cartouchePosition";
 import { FadedMapFinish } from "./FadedMapFinish";
 import { GroundPreview } from "./GroundPreview";
