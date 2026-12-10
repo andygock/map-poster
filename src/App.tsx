@@ -1,6 +1,6 @@
 import { artworkBox, printPalette } from "./artwork";
 import { setPrintResolution } from "./printResolution";
-import { reliefPan } from "./relief";
+import { maximumReliefPitch, reliefPan } from "./reliefProjection";
 import {
   homeCamera,
   narrowestRelief,
@@ -121,7 +121,7 @@ export default function App() {
   function orbit(dx: number, dy: number) {
     setField("camera", (v) => ({
       bearing: (((v.bearing + dx * 0.31) % 360) + 360) % 360,
-      pitch: Math.max(15, Math.min(70, v.pitch + dy * 0.21)),
+      pitch: Math.max(15, Math.min(maximumReliefPitch, v.pitch + dy * 0.21)),
     }));
   }
   function fit() {

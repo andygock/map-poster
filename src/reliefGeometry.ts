@@ -5,7 +5,12 @@ import {
 } from "@mapbox/vector-tile";
 import type { Theme } from "./palette";
 import type { ReliefArtwork, ReliefOptions, ReliefProgress } from "./relief";
-import { reliefPan, reliefProjection } from "./reliefProjection";
+import {
+  maximumReliefPitch,
+  reliefFraming,
+  reliefPan,
+  reliefProjection,
+} from "./reliefProjection";
 import { clipRing, fetchTile, type TilePosition } from "./tileSource";
 
 interface Point {
@@ -30,8 +35,8 @@ type Building = {
   raised: boolean;
 };
 
-const zoom = 14;
-const tileCount = 2 ** zoom;
+const buildingZoom = 14;
+const detailTileBudget = 48;
 const width = 1000;
 const sun = { east: 0.48, south: 0.43 };
 const sunLength = Math.hypot(sun.east, sun.south);
@@ -50,24 +55,21 @@ const lanes = new Set(["minor", "service", "track", "pedestrian", "path"]);
 const streets = new Set(["tertiary", "secondary"]);
 const arteries = new Set(["primary", "trunk", "motorway"]);
 
-function frameFor({
-  lat,
-  lon,
-  widthMetres,
-  aspect,
-  bearing,
-  pitch,
-}: ReliefOptions) {
+function frameFor(
+  { lat, lon, widthMetres, aspect, bearing, pitch }: ReliefOptions,
+  zoom = buildingZoom,
+) {
   if (
     ![lat, lon, widthMetres, aspect, bearing, pitch].every(Number.isFinite) ||
     widthMetres <= 0 ||
     aspect <= 0 ||
     pitch < 0 ||
-    pitch >= 90
+    pitch > maximumReliefPitch
   ) {
     throw new Error("Invalid relief map view.");
   }
   const radians = (Math.max(-85, Math.min(85, lat)) * Math.PI) / 180;
+  const tileCount = 2 ** zoom;
   const metresPerTile = (40_075_016.686 * Math.cos(radians)) / tileCount;
   const wrappedLon = ((((lon + 180) % 360) + 360) % 360) - 180;
   const centreX = ((wrappedLon + 180) / 360) * tileCount;
@@ -81,6 +83,9 @@ function frameFor({
     y: (view.east * sun.south - view.south * sun.east) * view.ground,
   };
   return {
+    ...reliefFraming(height, view.ground),
+    zoom,
+    tileCount,
     centreX,
     centreY,
     metresPerTile,
@@ -95,33 +100,37 @@ function frameFor({
 
 type Frame = ReturnType<typeof frameFor>;
 
-function positionsFor(frame: Frame) {
-  const { centreX, centreY, height, metresPerTile, unitsPerMetre, view } =
-    frame;
-  const halfWidth = (width / 2 + 15) / unitsPerMetre;
-  const halfHeight = (height / 2 + 15) / unitsPerMetre;
-  const maximumStructureMetres = 1000;
-  const bounds = ringBounds(
-    [-halfWidth, halfWidth].flatMap((x) =>
-      [-halfHeight, halfHeight].flatMap((y) => {
-        const ground = reliefPan(x, y, frame.bearing, frame.pitch);
-        // A roof beyond the near edge can project up into the frame. A shadow
-        // can also enter from the direction of the light, regardless of bearing.
-        const roof = reliefPan(
-          x,
-          y + maximumStructureMetres * view.rise,
-          frame.bearing,
-          frame.pitch,
-        );
-        const shade = offset(
-          ground,
-          -maximumStructureMetres * sun.east,
-          -maximumStructureMetres * sun.south,
-        );
-        return [ground, roof, shade];
-      }),
-    ),
+function positionsFor(frame: Frame, includeBuildings: boolean) {
+  const {
+    centreX,
+    centreY,
+    metresPerTile,
+    unitsPerMetre,
+    view,
+    tileCount,
+    zoom,
+  } = frame;
+  const margin = 15 / unitsPerMetre;
+  const halfWidth = width / (2 * unitsPerMetre) + margin;
+  const far = (frame.horizon - frame.originY) / unitsPerMetre - margin;
+  const near = (frame.height - frame.originY) / unitsPerMetre + margin;
+  // Allow for roofs rising into the near edge and shadows falling into the crop.
+  // Beyond 70 degrees a fixed ground-depth allowance bounds off-screen work.
+  const rise = includeBuildings
+    ? Math.min(view.rise * 1000, view.ground * 2750)
+    : 0;
+  const shadow = includeBuildings ? 1000 : 0;
+  const points = [-halfWidth, halfWidth].flatMap((x) =>
+    [far, near].flatMap((y) => {
+      const ground = reliefPan(x, y, frame.bearing, frame.pitch);
+      return [
+        ground,
+        reliefPan(x, y + rise, frame.bearing, frame.pitch),
+        offset(ground, -shadow * sun.east, -shadow * sun.south),
+      ];
+    }),
   );
+  const bounds = ringBounds(points);
   const left = Math.floor(centreX + bounds.left / metresPerTile);
   const right = Math.ceil(centreX + bounds.right / metresPerTile);
   const top = Math.max(0, Math.floor(centreY + bounds.top / metresPerTile));
@@ -129,19 +138,34 @@ function positionsFor(frame: Frame) {
     tileCount,
     Math.ceil(centreY + bounds.bottom / metresPerTile),
   );
-  if ((right - left) * (bottom - top) > 128) {
-    throw new Error("Zoom in to load the relief map for this area.");
-  }
   const positions: TilePosition[] = [];
+  const radius =
+    ((Math.abs(view.east) + Math.abs(view.south)) * metresPerTile) / 2;
   for (let y = top; y < bottom; y++) {
-    for (let x = left; x < right; x++) positions.push({ x, y, zoom });
+    for (let x = left; x < right; x++) {
+      const dx = (x + 0.5 - centreX) * metresPerTile;
+      const dy = (y + 0.5 - centreY) * metresPerTile;
+      const across = dx * view.east + dy * view.south;
+      const depth = (dy * view.east - dx * view.south) * view.ground;
+      if (
+        Math.abs(across) >
+          halfWidth + radius + Math.abs(frame.shadow.x) * shadow ||
+        depth <
+          far - radius * view.ground - Math.max(0, frame.shadow.y) * shadow ||
+        depth >
+          near + radius * view.ground + Math.max(rise, -frame.shadow.y * shadow)
+      )
+        continue;
+      positions.push({ x, y, zoom });
+    }
   }
   return positions;
 }
 
 async function loadTile(position: TilePosition, signal?: AbortSignal) {
+  const tileCount = 2 ** position.zoom;
   const x = ((position.x % tileCount) + tileCount) % tileCount;
-  const key = `${x}/${position.y}`;
+  const key = `${position.zoom}/${x}/${position.y}`;
   const cached = tileCache.get(key);
   if (cached) {
     tileCache.delete(key);
@@ -168,7 +192,7 @@ function groundFor(
   const tileY = (position.y - frame.centreY) * unitsPerTile;
   const unit = unitsPerTile / extent;
   const originX = width / 2 + east * tileX + south * tileY;
-  const originY = frame.height / 2 + (east * tileY - south * tileX) * ground;
+  const originY = frame.originY + (east * tileY - south * tileX) * ground;
   const xx = east * unit;
   const xy = south * unit;
   const yx = -south * unit * ground;
@@ -317,7 +341,7 @@ function addGround(
         bounds.left > width + margin ||
         bounds.right < -margin ||
         bounds.top > frame.height + margin ||
-        bounds.bottom < -margin
+        bounds.bottom < frame.horizon - margin
       )
         continue;
       const fill = feature.type === 3;
@@ -565,6 +589,7 @@ function addBuildings(
   const layer = tile.layers.building;
   if (!layer) return;
   const ground = groundFor(position, layer.extent, frame);
+  const { tileCount } = frame;
   const tileKey = `${((position.x % tileCount) + tileCount) % tileCount}/${position.y}`;
   for (let index = 0; index < layer.length; index++) {
     const feature = layer.feature(index);
@@ -596,6 +621,7 @@ function addBuildings(
         frame.height,
       );
     const featureFrame = featureBounds(feature, ground);
+    if (frame.horizon > 0 && featureFrame.bottom < frame.horizon) continue;
     if (!isVisible(featureFrame) && !castsShadow(featureFrame)) continue;
 
     for (const footprint of prepareFootprints(
@@ -607,6 +633,7 @@ function addBuildings(
       if (!isVisible(bounds) && !castsShadow(bounds)) continue;
       const outer = footprint.rings[0].map(ground);
       const outlineBounds = ringBounds(outer);
+      if (frame.horizon > 0 && outlineBounds.bottom < frame.horizon) continue;
       const visible = isVisible(outlineBounds);
       const shadow = castsShadow(outlineBounds);
       if (!visible && !shadow) continue;
@@ -653,7 +680,27 @@ export async function buildRelief(
 ): Promise<ReliefArtwork> {
   signal?.throwIfAborted();
   const frame = frameFor(options);
-  const positions = positionsFor(frame);
+  let positions = positionsFor(frame, true);
+  if (positions.length > 128 && options.pitch <= 70) {
+    throw new Error("Zoom in to load the relief map for this area.");
+  }
+  // Keep full-resolution buildings near the target. A coarser ground pass
+  // still covers the entire visible strip when detailed tiles exceed budget.
+  let groundFrame = frame;
+  const separateGround =
+    options.pitch > 70 && positions.length > detailTileBudget;
+  if (separateGround) {
+    const distance = (p: TilePosition) =>
+      (p.x + 0.5 - frame.centreX) ** 2 + (p.y + 0.5 - frame.centreY) ** 2;
+    positions.sort((a, b) => distance(a) - distance(b));
+    positions.length = detailTileBudget;
+    let groundTiles: TilePosition[];
+    do {
+      groundFrame = frameFor(options, groundFrame.zoom - 1);
+      groundTiles = positionsFor(groundFrame, false);
+    } while (groundTiles.length > detailTileBudget);
+    positions = [...groundTiles, ...positions];
+  }
   const layers: LayerPaths = {
     parks: [],
     water: [],
@@ -676,16 +723,18 @@ export async function buildRelief(
       await new Promise<void>((resolve) => setTimeout(resolve, 0));
       signal?.throwIfAborted();
       const position = batch[offset];
-      addGround(tile, position, frame, layers);
-      addBuildings(
-        tile,
-        position,
-        frame,
-        colours,
-        options.wireframe,
-        buildings,
-        shadows,
-      );
+      if (position.zoom === groundFrame.zoom)
+        addGround(tile, position, groundFrame, layers);
+      if (position.zoom === buildingZoom)
+        addBuildings(
+          tile,
+          position,
+          frame,
+          colours,
+          options.wireframe,
+          buildings,
+          shadows,
+        );
       report?.(++completed, positions.length);
     }
   }
@@ -700,7 +749,12 @@ export async function buildRelief(
     .sort((a, b) => a.depth - b.depth || a.elevation - b.elevation)
     .map((building) => building.svg)
     .join("");
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${frame.height}">${ground}${shade}${blocks}</svg>`;
+  // Clip the ground and its shadows together; roofs may silhouette against the sky.
+  const surface =
+    frame.horizon > 0
+      ? `<rect width="${width}" height="${frame.height}" fill="${options.theme.paper}"/><svg y="${frame.horizon}" width="${width}" height="${frame.height - frame.horizon}" viewBox="0 ${frame.horizon} ${width} ${frame.height - frame.horizon}" overflow="hidden">${ground}${shade}</svg>`
+      : ground + shade;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${frame.height}">${surface}${blocks}</svg>`;
   return {
     svg,
     count: buildings.filter(({ raised }) => raised).length,

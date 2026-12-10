@@ -9,6 +9,7 @@ import {
   minimumZoom,
 } from "./mapView";
 import { formats, themes } from "./palette";
+import { maximumReliefPitch } from "./reliefProjection";
 import {
   type Camera,
   homeCamera,
@@ -105,7 +106,8 @@ export function readPosterConfig(params: URLSearchParams): PosterConfig {
     camera: {
       bearing:
         (readNumber(params, "bearing", 0, 360) ?? homeCamera.bearing) % 360,
-      pitch: readNumber(params, "pitch", 15, 70) ?? homeCamera.pitch,
+      pitch:
+        readNumber(params, "pitch", 15, maximumReliefPitch) ?? homeCamera.pitch,
     },
     orbiting: params.get("drag") !== "pan",
     angled: params.get("view") === "3d",

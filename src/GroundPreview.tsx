@@ -2,7 +2,7 @@ import { memo, useEffect, useState } from "react";
 import type { GroundTileReply, GroundTileRequest } from "./groundWorker";
 import type { City } from "./maps";
 import type { Theme } from "./palette";
-import { reliefProjection } from "./reliefProjection";
+import { reliefFraming, reliefProjection } from "./reliefProjection";
 import type { Camera } from "./useBuildingView";
 
 let nextId = 0;
@@ -82,8 +82,9 @@ export function GroundPreview({
   }, []);
   const latitude = (Math.max(-85, Math.min(85, centre.lat)) * Math.PI) / 180;
   const circumference = 40_075_016.686 * Math.cos(latitude);
-  // Keep the tile level stable through zoom gestures and bound coverage near the poles.
-  const zoom = Math.min(14, Math.floor(Math.log2(circumference / 950)));
+  // Wider skyline views can use coarser ground tiles without growing the tile set.
+  const tileMetres = camera.pitch > 70 ? Math.max(950, widthMetres / 2) : 950;
+  const zoom = Math.min(14, Math.floor(Math.log2(circumference / tileMetres)));
   const count = 2 ** zoom;
   const x = ((centre.lon + 180) / 360) * count;
   const y = ((1 - Math.asinh(Math.tan(latitude)) / Math.PI) / 2) * count;
@@ -94,27 +95,38 @@ export function GroundPreview({
     camera.bearing,
     camera.pitch,
   );
+  const { originY: targetY, horizon } = reliefFraming(height, ground);
+  const groundHeight = height - horizon;
+  const depthOffset = ((height + horizon) / 2 - targetY) / (ground * scale);
+  const midX = x - south * depthOffset,
+    midY = y + east * depthOffset;
   // Invert the tilted viewport to find the north-up tiles its four corners span.
   const halfX =
-    (Math.abs(east) * 1000 + (Math.abs(south) * height) / ground) / (2 * scale);
+    (Math.abs(east) * 1000 + (Math.abs(south) * groundHeight) / ground) /
+    (2 * scale);
   const halfY =
-    (Math.abs(south) * 1000 + (Math.abs(east) * height) / ground) / (2 * scale);
+    (Math.abs(south) * 1000 + (Math.abs(east) * groundHeight) / ground) /
+    (2 * scale);
   const tileRadius = (Math.abs(east) + Math.abs(south)) / 2;
   const tiles = [];
   if (worker) {
     for (
-      let ty = Math.max(0, Math.floor(y - halfY));
-      ty <= Math.min(count - 1, Math.floor(y + halfY));
+      let ty = Math.max(0, Math.floor(midY - halfY));
+      ty <= Math.min(count - 1, Math.floor(midY + halfY));
       ty++
     ) {
-      for (let tx = Math.floor(x - halfX); tx <= Math.floor(x + halfX); tx++) {
+      for (
+        let tx = Math.floor(midX - halfX);
+        tx <= Math.floor(midX + halfX);
+        tx++
+      ) {
         // The bounding rectangle includes off-screen tiles near a diagonal bearing.
-        const dx = tx + 0.5 - x,
-          dy = ty + 0.5 - y;
+        const dx = tx + 0.5 - midX,
+          dy = ty + 0.5 - midY;
         if (
           Math.abs(east * dx + south * dy) > 500 / scale + tileRadius ||
           Math.abs(east * dy - south * dx) >
-            height / (2 * scale * ground) + tileRadius
+            groundHeight / (2 * scale * ground) + tileRadius
         )
           continue;
         tiles.push(
@@ -133,11 +145,22 @@ export function GroundPreview({
     }
   }
   return (
-    <g
-      data-ground-preview=""
-      transform={`translate(500 ${height / 2}) matrix(${east * scale} ${-south * scale * ground} ${south * scale} ${east * scale * ground} 0 0) translate(${originX - x} ${originY - y})`}
-    >
-      {tiles}
+    <g data-ground-preview="">
+      {horizon > 0 && <rect width="1000" height={horizon} fill={theme.paper} />}
+      <svg
+        aria-hidden="true"
+        overflow="hidden"
+        y={horizon}
+        width="1000"
+        height={groundHeight}
+        viewBox={`0 ${horizon} 1000 ${groundHeight}`}
+      >
+        <g
+          transform={`translate(500 ${targetY}) matrix(${east * scale} ${-south * scale * ground} ${south * scale} ${east * scale * ground} 0 0) translate(${originX - x} ${originY - y})`}
+        >
+          {tiles}
+        </g>
+      </svg>
     </g>
   );
 }
