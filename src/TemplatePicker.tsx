@@ -56,7 +56,7 @@ function PrintIcon({ layout }: { layout: Template }) {
           height={height}
           showHeaderRule
           theme={theme}
-          caption={uppercase ? "ATLAS" : "Atlas"}
+          caption={uppercase ? "PARIS" : "Paris"}
           location={uppercase ? "STREET PLAN" : "Street plan"}
           coordinates={
             faded

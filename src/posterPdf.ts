@@ -71,7 +71,7 @@ export async function posterPdf(
     await registerAntiqueFont(pdf);
   pdf.setProperties({
     title: printable.querySelector("title")?.textContent || "Map poster",
-    creator: "Atlas Press",
+    creator: "Map-Poster",
     subject: printable.querySelector("metadata")?.textContent?.trim(),
   });
   await svg2pdf(printable, pdf, { width: size.w, height: size.h });

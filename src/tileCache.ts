@@ -24,6 +24,7 @@ let connection: Promise<IDBDatabase> | undefined;
 
 function openCache() {
   connection ??= new Promise<IDBDatabase>((resolve, reject) => {
+    // The existing database name keeps previously downloaded tiles available.
     const request = indexedDB.open("atlas-press-tiles", 1);
     request.onupgradeneeded = () => {
       const db = request.result;

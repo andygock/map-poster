@@ -1,4 +1,4 @@
-Atlas Press — elevation data
+Map-Poster — elevation data
 Mapzen Terrain Tiles · https://registry.opendata.aws/terrain-tiles/
 Source credits · https://github.com/tilezen/joerd/blob/master/docs/attribution.md
 

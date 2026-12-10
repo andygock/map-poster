@@ -457,8 +457,8 @@ export default function App() {
     <div className={styles.app}>
       <header className={styles.header}>
         <div className={styles.brand}>
-          <img src="/atlas.svg" alt="" />
-          Atlas Press
+          <img src={`${import.meta.env.BASE_URL}map-poster.svg`} alt="" />
+          Map-Poster
         </div>
         <section className={styles.headerMapInfo} aria-label="Map information">
           <span>Zoom {mapZoom}</span>
@@ -1023,7 +1023,7 @@ export default function App() {
         )}
         <a
           className={styles.creditLink}
-          download="Atlas Press - map credit label.svg"
+          download="Map-Poster - map credit label.svg"
           href={`${import.meta.env.BASE_URL}credit-label.svg`}
         >
           Download map credit label

@@ -112,7 +112,7 @@ export function CacheManager() {
   useEffect(() => {
     const controller = new AbortController();
     const title = document.title;
-    document.title = "Tile cache · Atlas Press";
+    document.title = "Tile cache · Map-Poster";
     void refresh();
     void loadPlaceReference(controller.signal)
       .then((reference) => {
@@ -232,7 +232,7 @@ export function CacheManager() {
         >
           <ArrowLeft size={16} /> Back to studio
         </Link>
-        <span>Atlas Press</span>
+        <span>Map-Poster</span>
       </header>
       <main className={styles.main}>
         <div className={styles.pageTitle}>
