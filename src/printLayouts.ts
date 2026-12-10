@@ -24,12 +24,19 @@ export function printDesign(
   h: number,
   position = centreCartouche,
   showCoordinates = true,
+  showMapBorder = false,
 ): { box: MapBox; lettering: Lettering } {
   const s = Math.min(1, h / 600);
+  const frameInset = showMapBorder ? 20 * s : 0;
   switch (name) {
     case "Headpiece":
       return {
-        box: { x: 0, y: 106 * s, width: 600, height: h - 106 * s },
+        box: {
+          x: frameInset,
+          y: 106 * s,
+          width: 600 - 2 * frameInset,
+          height: h - 106 * s - frameInset,
+        },
         lettering: {
           x: 300,
           y: 55 * s,
@@ -39,7 +46,12 @@ export function printDesign(
       };
     case "Cartouche":
       return {
-        box: { x: 0, y: 0, width: 600, height: h },
+        box: {
+          x: frameInset,
+          y: frameInset,
+          width: 600 - 2 * frameInset,
+          height: h - 2 * frameInset,
+        },
         lettering: {
           ...cartoucheCentre(h, position),
           width: 336,

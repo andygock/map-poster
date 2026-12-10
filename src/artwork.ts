@@ -24,24 +24,36 @@ export function streetInk(theme: Theme, scale: number) {
   };
 }
 
-export function supportsMapBorder(template: Template) {
-  return template === "Map only" || template === "Cityline";
+export function defaultMapBorder(template: Template) {
+  return template === "Cityline" || template === "Fade";
+}
+
+export function defaultCoordinates(template: Template) {
+  return template !== "Cityline";
 }
 
 /** All coordinates are on a 600-unit sheet. Use the same crop for input, drawing and export. */
 export function artworkBox(
   height: number,
   template: Template,
-  showMapBorder = false,
-  showCoordinates = true,
+  showMapBorder = defaultMapBorder(template),
+  showCoordinates = defaultCoordinates(template),
 ): MapBox {
   if (isPrintLayout(template))
-    return printDesign(template, height, undefined, showCoordinates).box;
+    return printDesign(
+      template,
+      height,
+      undefined,
+      showCoordinates,
+      showMapBorder,
+    ).box;
   const s = Math.min(1, height / 600);
   const inset = showMapBorder ? 46 * s : 0;
   // The framed Cityline uses the former Gallery crop, with a caption area below.
   const bottom =
-    template === "Cityline" ? (showMapBorder ? 111 : 88) * s : inset;
+    template === "Cityline"
+      ? ((showMapBorder ? 111 : 88) + (showCoordinates ? 16 : 0)) * s
+      : inset;
   return {
     x: inset,
     y: inset,

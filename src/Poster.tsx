@@ -127,12 +127,20 @@ export function Poster({
     mapTop = box.y;
   const letteringScale = Math.min(1, height / 600);
   const borderGap = 5 * letteringScale;
-  const citylineBottom = height - (showMapBorder ? 21 * letteringScale : 0);
+  const citylineBottom =
+    height -
+    ((showMapBorder ? 21 : 0) + (showCoordinates ? 16 : 0)) * letteringScale;
   const plaque = template === "Plaque";
   const faded = template === "Fade";
   const [lat, lon] = coordinates(centre, plaque);
   const design = isPrintLayout(template)
-    ? printDesign(template, height, cartouchePosition, showCoordinates)
+    ? printDesign(
+        template,
+        height,
+        cartouchePosition,
+        showCoordinates,
+        showMapBorder,
+      )
     : undefined;
   const title = faded || plaque ? caption.toLocaleUpperCase() : caption;
   const location = plaque
@@ -258,8 +266,15 @@ export function Poster({
           </svg>
         )}
       </g>
-      {faded && <FadedMapFinish box={box} height={height} theme={t} />}
-      {showMapBorder && (
+      {faded && (
+        <FadedMapFinish
+          box={box}
+          height={height}
+          showMapBorder={showMapBorder}
+          theme={t}
+        />
+      )}
+      {showMapBorder && !faded && (
         <g fill="none" stroke={t.ink}>
           <rect
             x={box.x - borderGap}
@@ -284,6 +299,7 @@ export function Poster({
           design={design}
           height={height}
           showHeaderRule={showHeaderRule}
+          showPlaqueBorder={plaque && showMapBorder}
           theme={t}
           caption={title}
           location={location}
@@ -320,6 +336,16 @@ export function Poster({
           >
             {city.country.toLocaleUpperCase()}
           </text>
+          {showCoordinates && (
+            <text
+              x="300"
+              y={citylineBottom - 5 * letteringScale}
+              fontSize={11.5 * letteringScale}
+              letterSpacing=".08em"
+            >
+              {`${lat} / ${lon}`}
+            </text>
+          )}
         </g>
       )}
       {(sketch || t.name === "Parchment") && (

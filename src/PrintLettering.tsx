@@ -14,6 +14,7 @@ type Props = {
   design: ReturnType<typeof printDesign>;
   height: number;
   showHeaderRule: boolean;
+  showPlaqueBorder?: boolean;
   theme: Pick<Theme, "ink" | "paper">;
   caption: string;
   location: string;
@@ -59,6 +60,7 @@ export function PrintLettering({
   design,
   height,
   showHeaderRule,
+  showPlaqueBorder,
   theme,
   caption,
   location,
@@ -86,6 +88,8 @@ export function PrintLettering({
           width={l.width}
           height={100 * s - removedRow}
           fill={paper}
+          stroke={showPlaqueBorder ? ink : undefined}
+          strokeWidth={0.85 * s}
         />
         <text
           x={l.x}

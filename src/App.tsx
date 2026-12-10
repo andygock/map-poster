@@ -30,7 +30,12 @@ import {
   startMapActivity,
 } from "./ActivityStatus";
 import { embedAntiqueFont, waitForAntiqueFont } from "./antiqueFont";
-import { artworkBox, printPalette, supportsMapBorder } from "./artwork";
+import {
+  artworkBox,
+  defaultCoordinates,
+  defaultMapBorder,
+  printPalette,
+} from "./artwork";
 import terrainCreditsUrl from "./assets/terrain-credits.txt?url&no-inline";
 import { CartoucheHandle } from "./CartoucheHandle";
 import { CityPicker } from "./CityPicker";
@@ -146,12 +151,10 @@ export default function App() {
     size = landscape ? { ...stock, w: stock.h, h: stock.w } : stock;
   const orientation =
     size.w === size.h ? "Square" : size.w > size.h ? "Landscape" : "Portrait";
-  const mapBorderAvailable = supportsMapBorder(template);
-  const mapBorder = mapBorderAvailable && showMapBorder;
   const box = artworkBox(
     (600 * size.h) / size.w,
     template,
-    mapBorder,
+    showMapBorder,
     showCoordinates,
   );
   // Convert sheet-space ink widths into the currently loaded geometry's units.
@@ -623,20 +626,35 @@ export default function App() {
             </h2>
             <TemplatePicker
               value={template}
-              onChange={(next) => setField("template", next)}
+              onChange={(next) =>
+                setConfig((current) =>
+                  next === current.template
+                    ? current
+                    : {
+                        ...current,
+                        template: next,
+                        showMapBorder: defaultMapBorder(next),
+                        showCoordinates:
+                          defaultCoordinates(next) ===
+                          defaultCoordinates(current.template)
+                            ? current.showCoordinates
+                            : defaultCoordinates(next),
+                      },
+                )
+              }
             />
-            {mapBorderAvailable && (
-              <label className={styles.layoutDetail}>
-                <input
-                  type="checkbox"
-                  checked={showMapBorder}
-                  onChange={({ currentTarget }) =>
-                    setField("showMapBorder", currentTarget.checked)
-                  }
-                />
-                Show map border
-              </label>
-            )}
+            <label className={styles.layoutDetail}>
+              <input
+                type="checkbox"
+                checked={showMapBorder}
+                onChange={({ currentTarget }) =>
+                  setField("showMapBorder", currentTarget.checked)
+                }
+              />
+              {template === "Plaque"
+                ? "Show map and plaque borders"
+                : "Show map border"}
+            </label>
             {template === "Cartouche" && (
               <div className={styles.plaqueControls}>
                 <span>Drag the plaque to position it.</span>
@@ -660,7 +678,9 @@ export default function App() {
                 Show header rule
               </label>
             )}
-            {(template === "Fade" || template === "Plaque") && (
+            {(template === "Cityline" ||
+              template === "Fade" ||
+              template === "Plaque") && (
               <label className={styles.layoutDetail}>
                 <input
                   type="checkbox"
@@ -845,7 +865,7 @@ export default function App() {
                   template={template}
                   cartouchePosition={cartouchePosition}
                   showHeaderRule={showHeaderRule}
-                  showMapBorder={mapBorder}
+                  showMapBorder={showMapBorder}
                   showCoordinates={showCoordinates}
                   box={box}
                   angled={angled}

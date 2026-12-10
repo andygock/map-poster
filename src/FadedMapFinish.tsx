@@ -5,10 +5,12 @@ import type { MapBox } from "./printLayouts";
 export function FadedMapFinish({
   box,
   height,
+  showMapBorder,
   theme,
 }: {
   box: MapBox;
   height: number;
+  showMapBorder: boolean;
   theme: Pick<Theme, "ink" | "paper">;
 }) {
   const fade = useId();
@@ -38,22 +40,24 @@ export function FadedMapFinish({
         height={fadeHeight + overlap}
         fill={`url(#${fade})`}
       />
-      <g fill="none" stroke={theme.ink}>
-        <rect
-          x={x - gap}
-          y={y - gap}
-          width={width + 2 * gap}
-          height={height - 2 * (y - gap)}
-          strokeWidth={3.2 * s}
-        />
-        <rect
-          x={x}
-          y={y}
-          width={width}
-          height={height - 2 * y}
-          strokeWidth={1.6 * s}
-        />
-      </g>
+      {showMapBorder && (
+        <g fill="none" stroke={theme.ink}>
+          <rect
+            x={x - gap}
+            y={y - gap}
+            width={width + 2 * gap}
+            height={height - 2 * (y - gap)}
+            strokeWidth={3.2 * s}
+          />
+          <rect
+            x={x}
+            y={y}
+            width={width}
+            height={height - 2 * y}
+            strokeWidth={1.6 * s}
+          />
+        </g>
+      )}
     </g>
   );
 }

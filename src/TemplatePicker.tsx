@@ -48,7 +48,9 @@ function PrintIcon({ layout }: { layout: Template }) {
         height={box.height}
         fill={`url(#${pattern})`}
       />
-      {faded && <FadedMapFinish box={box} height={height} theme={theme} />}
+      {faded && (
+        <FadedMapFinish box={box} height={height} showMapBorder theme={theme} />
+      )}
       {isPrintLayout(layout) ? (
         <PrintLettering
           layout={layout}

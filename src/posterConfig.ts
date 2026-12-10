@@ -1,4 +1,9 @@
-import { type Template, templates } from "./artwork";
+import {
+  defaultCoordinates,
+  defaultMapBorder,
+  type Template,
+  templates,
+} from "./artwork";
 import { type CartouchePosition, centreCartouche } from "./cartouchePosition";
 import { type City, cities } from "./maps";
 import {
@@ -43,15 +48,16 @@ export type PosterConfig = {
 };
 
 export const maximumTitleLength = 50;
+const defaultTemplate = "Cityline";
 export const defaultPoster: PosterConfig = {
   city: cities[0],
   theme: 0,
   format: 0,
-  template: "Cityline",
+  template: defaultTemplate,
   cartouchePosition: centreCartouche,
   showHeaderRule: false,
-  showMapBorder: false,
-  showCoordinates: true,
+  showMapBorder: defaultMapBorder(defaultTemplate),
+  showCoordinates: defaultCoordinates(defaultTemplate),
   landscape: false,
   camera: homeCamera,
   orbiting: true,
@@ -80,6 +86,12 @@ function readNumber(
     : undefined;
 }
 
+function readToggle(value: string | null, fallback: boolean) {
+  if (value === "1") return true;
+  if (value === "0") return false;
+  return fallback;
+}
+
 function readCity(params: URLSearchParams): City {
   const id = params.get("city");
   const bundled = cities.find((city) => city.id === id);
@@ -99,8 +111,11 @@ export function readPosterConfig(params: URLSearchParams): PosterConfig {
   const city = readCity(params);
   const restoreLayout = (name: string | null) =>
     name === "Spine" ? "Headpiece" : name;
-  const gallery = params.get("template") === "Gallery";
-  const template = gallery ? "Cityline" : restoreLayout(params.get("template"));
+  const legacyLayout = params.get("template");
+  const layout =
+    legacyLayout === "Gallery" ? "Cityline" : restoreLayout(legacyLayout);
+  const template =
+    templates.find((entry) => entry === layout) ?? defaultPoster.template;
   const { originY, unit } = mapProjection(city);
   const y = readNumber(
     params,
@@ -122,11 +137,13 @@ export function readPosterConfig(params: URLSearchParams): PosterConfig {
       0,
       formats.findIndex((entry) => entry.name === params.get("format")),
     ),
-    template:
-      templates.find((entry) => entry === template) ?? defaultPoster.template,
+    template,
     showHeaderRule: params.get("headerRule") === "1",
-    showMapBorder: gallery || params.get("border") === "1",
-    showCoordinates: params.get("coordinates") !== "0",
+    showMapBorder: readToggle(params.get("border"), defaultMapBorder(template)),
+    showCoordinates: readToggle(
+      params.get("coordinates"),
+      defaultCoordinates(template),
+    ),
     landscape: params.get("landscape") === "1",
     camera: {
       bearing:
@@ -195,8 +212,14 @@ export function writePosterConfig(
     template:
       config.template === defaultPoster.template ? undefined : config.template,
     headerRule: config.showHeaderRule ? 1 : undefined,
-    border: config.showMapBorder ? 1 : undefined,
-    coordinates: config.showCoordinates ? undefined : 0,
+    border:
+      config.showMapBorder === defaultMapBorder(config.template)
+        ? undefined
+        : Number(config.showMapBorder),
+    coordinates:
+      config.showCoordinates === defaultCoordinates(config.template)
+        ? undefined
+        : Number(config.showCoordinates),
     plaqueX:
       config.cartouchePosition.x === centreCartouche.x
         ? undefined
