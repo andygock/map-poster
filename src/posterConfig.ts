@@ -1,4 +1,5 @@
 import { type Template, templates } from "./artwork";
+import { type CartouchePosition, centreCartouche } from "./cartouchePosition";
 import { type City, cities } from "./maps";
 import {
   homeView,
@@ -10,7 +11,7 @@ import {
 } from "./mapView";
 import { formats, themes } from "./palette";
 import { type PrintLayout, printLayouts } from "./printLayouts";
-import { maximumReliefPitch } from "./reliefProjection";
+import { maximumHeightScale, maximumReliefPitch } from "./reliefProjection";
 import {
   type Camera,
   homeCamera,
@@ -24,6 +25,7 @@ export type PosterConfig = {
   theme: number;
   format: number;
   template: Template;
+  cartouchePosition: CartouchePosition;
   disabledDetails: PrintLayout[];
   landscape: boolean;
   camera: Camera;
@@ -31,9 +33,12 @@ export type PosterConfig = {
   angled: boolean;
   wireframe: boolean;
   reliefWidth: number;
+  heightScale: number;
+  terrainScale: number;
   view: MapView;
   caption: string;
   filetype: string;
+  outlineFonts: boolean;
 };
 
 export const maximumTitleLength = 50;
@@ -41,7 +46,8 @@ export const defaultPoster: PosterConfig = {
   city: cities[0],
   theme: 0,
   format: 0,
-  template: "Gallery",
+  template: "Cityline",
+  cartouchePosition: centreCartouche,
   disabledDetails: [],
   landscape: false,
   camera: homeCamera,
@@ -49,9 +55,12 @@ export const defaultPoster: PosterConfig = {
   angled: false,
   wireframe: false,
   reliefWidth: reliefHomeWidth,
+  heightScale: 1,
+  terrainScale: 0,
   view: homeView,
   caption: "",
   filetype: "PNG",
+  outlineFonts: false,
 };
 
 function readNumber(
@@ -85,6 +94,10 @@ function readCity(params: URLSearchParams): City {
 
 export function readPosterConfig(params: URLSearchParams): PosterConfig {
   const city = readCity(params);
+  const restoreLayout = (name: string | null) =>
+    name === "Spine" ? "Headpiece" : name;
+  const template = restoreLayout(params.get("template"));
+  const plain = params.get("plain")?.split(",").map(restoreLayout);
   const { originY, unit } = mapProjection(city);
   const y = readNumber(
     params,
@@ -94,6 +107,10 @@ export function readPosterConfig(params: URLSearchParams): PosterConfig {
   );
   return {
     city,
+    cartouchePosition: {
+      x: readNumber(params, "plaqueX", 0, 1) ?? centreCartouche.x,
+      y: readNumber(params, "plaqueY", 0, 1) ?? centreCartouche.y,
+    },
     theme: Math.max(
       0,
       themes.findIndex((entry) => entry.name === params.get("theme")),
@@ -103,11 +120,8 @@ export function readPosterConfig(params: URLSearchParams): PosterConfig {
       formats.findIndex((entry) => entry.name === params.get("format")),
     ),
     template:
-      templates.find((entry) => entry === params.get("template")) ??
-      defaultPoster.template,
-    disabledDetails: printLayouts.filter((name) =>
-      params.get("plain")?.split(",").includes(name),
-    ),
+      templates.find((entry) => entry === template) ?? defaultPoster.template,
+    disabledDetails: printLayouts.filter((name) => plain?.includes(name)),
     landscape: params.get("landscape") === "1",
     camera: {
       bearing:
@@ -123,6 +137,11 @@ export function readPosterConfig(params: URLSearchParams): PosterConfig {
     reliefWidth:
       readNumber(params, "width", narrowestRelief, widestRelief) ??
       reliefHomeWidth,
+    terrainScale:
+      [1, 2, 3].find((value) => String(value) === params.get("terrain")) ?? 0,
+    heightScale:
+      readNumber(params, "heights", 1, maximumHeightScale) ??
+      defaultPoster.heightScale,
     view: {
       x:
         readNumber(
@@ -136,7 +155,10 @@ export function readPosterConfig(params: URLSearchParams): PosterConfig {
         readNumber(params, "zoom", minimumZoom, maximumZoom) ?? homeView.zoom,
     },
     caption: (params.get("title") ?? "").slice(0, maximumTitleLength),
-    filetype: params.get("file") === "SVG" ? "SVG" : defaultPoster.filetype,
+    filetype:
+      ["PDF", "SVG"].find((format) => format === params.get("file")) ??
+      defaultPoster.filetype,
+    outlineFonts: params.get("outlines") === "1",
   };
 }
 
@@ -167,18 +189,29 @@ export function writePosterConfig(
     template:
       config.template === defaultPoster.template ? undefined : config.template,
     plain: config.disabledDetails.join(",") || undefined,
+    plaqueX:
+      config.cartouchePosition.x === centreCartouche.x
+        ? undefined
+        : config.cartouchePosition.x,
+    plaqueY:
+      config.cartouchePosition.y === centreCartouche.y
+        ? undefined
+        : config.cartouchePosition.y,
     landscape: config.landscape ? 1 : undefined,
     bearing: camera.bearing === homeCamera.bearing ? undefined : camera.bearing,
     pitch: camera.pitch === homeCamera.pitch ? undefined : camera.pitch,
     drag: config.orbiting ? undefined : "pan",
     wireframe: config.wireframe ? 1 : undefined,
     view: config.angled ? "3d" : undefined,
+    terrain: config.terrainScale || undefined,
+    heights: config.heightScale === 1 ? undefined : config.heightScale,
     width:
       config.reliefWidth === reliefHomeWidth ? undefined : config.reliefWidth,
     x: view.x === homeView.x ? undefined : view.x,
     y: view.y === homeView.y ? undefined : view.y,
     zoom: view.zoom === homeView.zoom ? undefined : view.zoom,
     title: config.caption || undefined,
+    outlines: config.outlineFonts ? 1 : undefined,
     file:
       config.filetype === defaultPoster.filetype ? undefined : config.filetype,
   };

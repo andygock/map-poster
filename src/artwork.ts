@@ -10,7 +10,7 @@ import {
 export type { MapBox } from "./printLayouts";
 
 export const templates = [
-  "Gallery",
+  "Map only",
   "Cityline",
   "Editorial",
   "Masthead",
@@ -22,23 +22,12 @@ export const minorRoadWidth = 0.48;
 export const mainRoadWidth = 0.92;
 
 /** All coordinates are on a 600-unit sheet. Use the same crop for input, drawing and export. */
-export function artworkBox(
-  height: number,
-  template: Template,
-  detail = true,
-): MapBox {
-  if (isPrintLayout(template)) return printDesign(template, height, detail).box;
+export function artworkBox(height: number, template: Template): MapBox {
+  if (isPrintLayout(template)) return printDesign(template, height).box;
   const s = Math.min(1, height / 600);
   switch (template) {
-    case "Gallery": {
-      const margin = 46 * s;
-      return {
-        x: margin,
-        y: margin,
-        width: 600 - 2 * margin,
-        height: height - margin - 111 * s,
-      };
-    }
+    case "Map only":
+      return { x: 0, y: 0, width: 600, height };
     case "Cityline":
       return { x: 0, y: 0, width: 600, height: height - 88 * s };
     case "Masthead":
@@ -47,18 +36,10 @@ export function artworkBox(
       return { x: 0, y: 0, width: 600, height: height - 118 * s };
   }
 }
-const galleryCarbon: Theme = {
+const citylineCarbon: Theme = {
   name: "Carbon",
-  land: "#fafafa",
-  water: "#ffffff",
-  parks: "#ededed",
-  minor: "#818181",
-  main: "#171717",
   paper: "#ffffff",
   ink: "#111111",
-};
-const citylineCarbon: Theme = {
-  ...galleryCarbon,
   land: "#f9f9f8",
   water: "#bdbdbb",
   parks: "#ececeb",
@@ -66,9 +47,7 @@ const citylineCarbon: Theme = {
   main: "#282827",
 };
 export function printPalette(theme: Theme, template: Template): Theme {
-  if (theme.name === "Carbon") {
-    if (template === "Gallery") return galleryCarbon;
-    if (template === "Cityline") return citylineCarbon;
-  }
-  return theme;
+  return theme.name === "Carbon" && template === "Cityline"
+    ? citylineCarbon
+    : theme;
 }

@@ -1,0 +1,15 @@
+@font-face {
+  font-family: "IM FELL English";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/fonts/im-fell-english/IMFeENrm28P.ttf") format("truetype");
+}
+
+@font-face {
+  font-family: "IM FELL English";
+  font-style: italic;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/fonts/im-fell-english/IMFeENit28P.ttf") format("truetype");
+}

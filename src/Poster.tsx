@@ -1,4 +1,6 @@
-import { type Ref, useMemo } from "react";
+import { type Ref, useEffect, useMemo, useState } from "react";
+import terrainCredits from "../public/terrain-credits.txt?raw";
+import { antiqueFamily, waitForAntiqueFont } from "./antiqueFont";
 import {
   type MapBox,
   mainRoadWidth,
@@ -6,11 +8,16 @@ import {
   printMargin,
   type Template,
 } from "./artwork";
+import antiquePaper from "./assets/antique-paper.png";
+import type { CartouchePosition } from "./cartouchePosition";
 import { GroundPreview } from "./GroundPreview";
+import { HistoricStreets, isHistoricTheme } from "./historicStyles";
 import type { City, MapGeometry } from "./maps";
+import { isPlateTheme, PlateMap, PlateReliefOverlay } from "./PlateMap";
 import { PrintLettering } from "./PrintLettering";
 import type { Theme } from "./palette";
 import { isPrintLayout, printDesign } from "./printLayouts";
+import { SketchMap, SketchReliefOverlay } from "./SketchMap";
 import type { Camera } from "./useBuildingView";
 
 export function coordinates(c: City) {
@@ -29,6 +36,10 @@ function Streets({
   t: Theme;
   inkScale: number;
 }) {
+  if (isPlateTheme(t.name))
+    return <PlateMap data={data} t={t} inkScale={inkScale} />;
+  if (isHistoricTheme(t.name))
+    return <HistoricStreets data={data} t={t} inkScale={inkScale} />;
   return (
     <g strokeLinejoin="round" strokeLinecap="round">
       <path d={data.parks} fill={t.parks} />
@@ -54,11 +65,13 @@ function Streets({
 
 type Props = {
   template: Template;
+  cartouchePosition: CartouchePosition;
   detail: boolean;
   box: MapBox;
   raster?: string;
   inkScale: number;
   relief?: string;
+  terrainScale: number;
   camera: Camera;
   reliefWidth: number;
   angled: boolean;
@@ -76,10 +89,12 @@ type Props = {
 export function Poster({
   box,
   template,
+  cartouchePosition,
   detail,
   raster,
   inkScale,
   relief,
+  terrainScale,
   camera,
   reliefWidth,
   angled,
@@ -101,31 +116,43 @@ export function Poster({
   const right = 600 / letteringScale - printMargin;
   const [lat, lon] = coordinates(centre);
   const design = isPrintLayout(template)
-    ? printDesign(template, height, detail)
+    ? printDesign(template, height, cartouchePosition)
     : undefined;
   const location = [city.country, lat, lon].filter(Boolean).join("  ·  ");
+  const sketch = t.name === "Antique sketch";
+  const [fontReady, setFontReady] = useState(false);
+  useEffect(() => {
+    if (sketch && !fontReady)
+      void waitForAntiqueFont()
+        .then(() => setFontReady(true))
+        .catch(() => {});
+  }, [sketch, fontReady]);
+  const serif = sketch ? antiqueFamily : "Georgia,serif";
+  const titleFamily = sketch ? antiqueFamily : "Baskerville, Georgia, serif";
+  const measureSerif = sketch && !fontReady ? "Georgia,serif" : serif;
+  const measureTitle = sketch && !fontReady ? "Georgia,serif" : titleFamily;
   const [captionWidth, locationWidth] = useMemo(() => {
     const ctx = document.createElement("canvas").getContext("2d");
     if (!ctx)
       return [Math.max(1, caption.length), Math.max(1, location.length)];
-    ctx.font = "italic 100px Georgia,serif";
+    ctx.font = `italic 100px ${measureSerif}`;
     const italic = ctx.measureText(caption).width;
-    ctx.font = "100px Georgia,serif";
+    ctx.font = `100px ${measureSerif}`;
     return [
       Math.max(1, italic, ctx.measureText(caption).width) / 100,
       Math.max(1, ctx.measureText(location).width) / 100,
     ];
-  }, [caption, location]);
+  }, [caption, location, measureSerif]);
   // Reserve the right-hand column for coordinates, even for wide or non-Latin titles.
   const titleSize = useMemo(() => {
     const ctx = document.createElement("canvas").getContext("2d");
     if (!ctx) return 48;
-    ctx.font = "76px Baskerville, Georgia, serif";
+    ctx.font = `76px ${measureTitle}`;
     return Math.min(
       76,
       (76 * 397) / Math.max(1, ctx.measureText(caption).width),
     );
-  }, [caption]);
+  }, [caption, measureTitle]);
   return (
     <svg
       ref={svgRef}
@@ -140,13 +167,11 @@ export function Poster({
       <metadata>
         Map data © OpenStreetMap contributors
         (https://www.openstreetmap.org/copyright), © OpenMapTiles, OpenFreeMap.
+        {angled &&
+          terrainScale > 0 &&
+          ` Terrain scale ${terrainScale}×. ${terrainCredits}`}
       </metadata>
       <defs>
-        {design?.path && (
-          <clipPath id="poster-map-window">
-            <path d={design.path} transform={`translate(${box.x} ${box.y})`} />
-          </clipPath>
-        )}
         <linearGradient
           id="paper-transition"
           x1="0"
@@ -161,18 +186,7 @@ export function Poster({
         </linearGradient>
       </defs>
       <rect width="600" height={height} fill={t.paper} />
-      {template === "Gallery" && (
-        <g fill="none" stroke={t.ink}>
-          <rect
-            x={box.x - 5}
-            y={box.y - 5}
-            width={box.width + 10}
-            height={box.height + 10}
-            strokeWidth=".85"
-          />
-        </g>
-      )}
-      <g clipPath={design?.path ? "url(#poster-map-window)" : undefined}>
+      <g>
         <rect
           x={box.x}
           y={mapTop}
@@ -204,6 +218,15 @@ export function Poster({
                 height={(1000 * mapHeight) / mapWidth}
               />
             )}
+            {sketch && (
+              <SketchReliefOverlay height={(1000 * mapHeight) / mapWidth} />
+            )}
+            {t.name === "Blueprint" && (
+              <PlateReliefOverlay
+                t={t}
+                height={(1000 * mapHeight) / mapWidth}
+              />
+            )}
           </svg>
         ) : (
           <svg
@@ -215,10 +238,18 @@ export function Poster({
             viewBox={viewBox}
             preserveAspectRatio="xMidYMid slice"
           >
-            <g data-vector-map="" display={raster ? "none" : undefined}>
-              {data && <Streets data={data} t={t} inkScale={inkScale} />}
+            <g
+              data-vector-map=""
+              display={raster && !sketch ? "none" : undefined}
+            >
+              {data &&
+                (sketch ? (
+                  <SketchMap data={data} theme={t} inkScale={inkScale} />
+                ) : (
+                  <Streets data={data} t={t} inkScale={inkScale} />
+                ))}
             </g>
-            {raster && (
+            {raster && !sketch && (
               <image
                 data-preview-image=""
                 href={raster}
@@ -229,19 +260,9 @@ export function Poster({
           </svg>
         )}
       </g>
-      {template === "Gallery" && (
-        <rect
-          x={box.x}
-          y={box.y}
-          width={box.width}
-          height={box.height}
-          fill="none"
-          stroke={t.ink}
-          strokeWidth=".7"
-        />
-      )}
       {design && isPrintLayout(template) && (
         <PrintLettering
+          fontFamily={serif}
           layout={template}
           design={design}
           height={height}
@@ -270,7 +291,7 @@ export function Poster({
             <text
               x={printMargin}
               y={height - 139}
-              fontFamily="Georgia,serif"
+              fontFamily={serif}
               fontSize="11.2"
               letterSpacing="2.8"
             >
@@ -279,14 +300,14 @@ export function Poster({
             <text
               x={printMargin - 2}
               y={height - 62}
-              fontFamily="Baskerville, Georgia, serif"
+              fontFamily={titleFamily}
               fontSize={titleSize}
               letterSpacing="-.045em"
             >
               {caption}
             </text>
             <g
-              fontFamily="monospace"
+              fontFamily={sketch ? antiqueFamily : "monospace"}
               fontSize="8.6"
               letterSpacing="1.25"
               textAnchor="end"
@@ -306,7 +327,7 @@ export function Poster({
             <text
               x={printMargin}
               y={height - 27}
-              fontFamily="Georgia,serif"
+              fontFamily={serif}
               fontSize="8.4"
               fontStyle="italic"
             >
@@ -315,44 +336,32 @@ export function Poster({
           </g>
         </>
       )}
-      {(template === "Gallery" || template === "Cityline") && (
+      {template === "Cityline" && (
         <g
-          fontFamily="Arial,Helvetica,sans-serif"
+          fontFamily={sketch ? antiqueFamily : "Arial,Helvetica,sans-serif"}
           textAnchor="middle"
           fill={t.ink}
         >
           <text
             x="300"
-            y={height - (template === "Gallery" ? 64 : 43) * letteringScale}
+            y={height - 43 * letteringScale}
             fontSize={Math.min(
               31 * letteringScale,
               680 / Math.max(1, Array.from(caption).length),
             )}
-            fontWeight="600"
-            letterSpacing={template === "Gallery" ? "0.115em" : ".19em"}
+            fontWeight={sketch ? 400 : 600}
+            letterSpacing=".19em"
           >
             {caption.toLocaleUpperCase()}
           </text>
           <text
             x="300"
-            y={height - (template === "Gallery" ? 42 : 21) * letteringScale}
-            fontSize={(template === "Gallery" ? 16 : 11.5) * letteringScale}
-            letterSpacing={template === "Gallery" ? ".19em" : ".08em"}
+            y={height - 21 * letteringScale}
+            fontSize={11.5 * letteringScale}
+            letterSpacing=".08em"
           >
             {city.country.toLocaleUpperCase()}
           </text>
-          {template === "Gallery" && (
-            <text
-              x="300"
-              y={height - 22 * letteringScale}
-              fontSize={11.5 * letteringScale}
-              letterSpacing=".095em"
-              fill={t.ink}
-              opacity=".51"
-            >
-              {lat} / {lon}
-            </text>
-          )}
         </g>
       )}
       {template === "Masthead" && (
@@ -360,7 +369,7 @@ export function Poster({
           <text
             x={printMargin}
             y="34"
-            fontFamily="Georgia,serif"
+            fontFamily={serif}
             letterSpacing="2.6"
             fontSize="10.5"
           >
@@ -369,7 +378,7 @@ export function Poster({
           <text
             x={printMargin - 2}
             y="107"
-            fontFamily="Georgia,serif"
+            fontFamily={serif}
             fontSize={titleSize}
             letterSpacing="-.04em"
           >
@@ -377,7 +386,7 @@ export function Poster({
           </text>
           <g
             textAnchor="end"
-            fontFamily="monospace"
+            fontFamily={sketch ? antiqueFamily : "monospace"}
             fontSize="9"
             letterSpacing="1"
           >
@@ -394,6 +403,16 @@ export function Poster({
             strokeWidth=".65"
           />
         </g>
+      )}
+      {sketch && (
+        <image
+          data-paper-texture=""
+          href={antiquePaper}
+          width="600"
+          height={height}
+          preserveAspectRatio="none"
+          pointerEvents="none"
+        />
       )}
     </svg>
   );

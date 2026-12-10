@@ -23,6 +23,8 @@ export function useBuildingView(
   enabled: boolean,
   centre: City,
   width: number,
+  heightScale: number,
+  terrainScale: number,
   aspect: number,
   theme: Theme,
   wireframe: boolean,
@@ -35,6 +37,8 @@ export function useBuildingView(
       lat,
       lon,
       widthMetres: width,
+      heightScale,
+      terrainScale,
       aspect,
       theme,
       wireframe,
@@ -46,6 +50,8 @@ export function useBuildingView(
         lat,
         lon,
         width,
+        heightScale,
+        terrainScale,
         aspect,
         theme.name,
         theme.land,
@@ -54,10 +60,25 @@ export function useBuildingView(
         camera.pitch,
       ].join("/"),
     }),
-    [id, lat, lon, width, aspect, theme, wireframe, city, camera],
+    [
+      id,
+      lat,
+      lon,
+      width,
+      heightScale,
+      terrainScale,
+      aspect,
+      theme,
+      wireframe,
+      city,
+      camera,
+    ],
   );
   const [proof, setProof] = useState<Proof | null>(null);
-  const [failure, setFailure] = useState<string | null>(null);
+  const [failure, setFailure] = useState<{
+    key: string;
+    message: string;
+  } | null>(null);
   const [attempt, setAttempt] = useState(0);
   const finalKey = proof?.scene.key;
 
@@ -67,7 +88,12 @@ export function useBuildingView(
     const controller = new AbortController();
     let activity: ReturnType<typeof startActivity> | undefined;
     const timer = setTimeout(async () => {
-      const job = startActivity("Drawing buildings", scene.city);
+      const job = startActivity(
+        scene.terrainScale
+          ? "Drawing terrain and buildings"
+          : "Drawing buildings",
+        scene.city,
+      );
       activity = job;
       try {
         const result = await renderRelief(
@@ -86,15 +112,28 @@ export function useBuildingView(
         });
         setFailure(null);
         job.finish(
-          result.count ? "Building view ready" : "No 3D coverage",
+          scene.terrainScale
+            ? "Terrain view ready"
+            : result.count
+              ? "Building view ready"
+              : "No 3D coverage",
           result.count
             ? `${result.count.toLocaleString()} footprint parts`
-            : "Try a nearby area",
+            : scene.terrainScale
+              ? "Terrain relief"
+              : "Try a nearby area",
         );
-      } catch {
+      } catch (error) {
         if (!controller.signal.aborted) {
-          setFailure(scene.key);
-          job.finish("Building data unavailable", "Retry or select 2D");
+          setFailure({
+            key: scene.key,
+            message:
+              error instanceof Error &&
+              error.message.startsWith("Terrain elevation")
+                ? error.message
+                : "Building data unavailable",
+          });
+          job.finish("Relief data unavailable", "Retry or select 2D");
         }
       }
     }, 120);
@@ -118,9 +157,13 @@ export function useBuildingView(
   return {
     image,
     svg: active?.svg,
-    ready: finalKey === scene.key && !!active?.count && !dragging,
-    empty: finalKey === scene.key && active?.count === 0,
-    error: failure === scene.key ? "Building data unavailable" : null,
+    ready:
+      finalKey === scene.key &&
+      !!active &&
+      (terrainScale > 0 || active.count > 0) &&
+      !dragging,
+    empty: !terrainScale && finalKey === scene.key && active?.count === 0,
+    error: failure?.key === scene.key ? failure.message : null,
     retry: () => {
       setFailure(null);
       setAttempt((n) => n + 1);

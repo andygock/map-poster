@@ -1,7 +1,14 @@
+import { embedAntiqueFont, waitForAntiqueFont } from "./antiqueFont";
 import { artworkBox, printPalette } from "./artwork";
+import { isHistoricTheme } from "./historicStyles";
+import { isPlateTheme } from "./PlateMap";
 import { isPrintLayout, layoutDetails } from "./printLayouts";
 import { setPrintResolution } from "./printResolution";
-import { maximumReliefPitch, reliefPan } from "./reliefProjection";
+import {
+  maximumHeightScale,
+  maximumReliefPitch,
+  reliefPan,
+} from "./reliefProjection";
 import {
   homeCamera,
   narrowestRelief,
@@ -28,7 +35,10 @@ import {
 } from "lucide-react";
 import { type SetStateAction, useCallback, useRef, useState } from "react";
 import { ActivityStatus, startActivity } from "./ActivityStatus";
+import { CartoucheHandle } from "./CartoucheHandle";
 import { CityPicker } from "./CityPicker";
+import { centreCartouche } from "./cartouchePosition";
+import { assetDataUrl } from "./exportAsset";
 import { MapGestures } from "./MapGestures";
 import { mapWidthMetres } from "./maps";
 import { homeView, type MapView, maximumZoom, minimumZoom } from "./mapView";
@@ -49,6 +59,7 @@ export default function App() {
     theme,
     format,
     template,
+    cartouchePosition,
     disabledDetails,
     landscape,
     camera,
@@ -56,9 +67,12 @@ export default function App() {
     angled,
     wireframe,
     reliefWidth,
+    heightScale,
+    terrainScale,
     view,
     caption,
     filetype,
+    outlineFonts,
   } = config;
   const setView = useCallback(
     (next: SetStateAction<MapView>) => setField("view", next),
@@ -78,7 +92,7 @@ export default function App() {
     size.w === size.h ? "Square" : size.w > size.h ? "Landscape" : "Portrait";
   const detail =
     !isPrintLayout(template) || !disabledDetails.includes(template);
-  const box = artworkBox((600 * size.h) / size.w, template, detail);
+  const box = artworkBox((600 * size.h) / size.w, template);
   // Convert sheet-space ink widths into the currently loaded geometry's units.
   // Increase separation gently at street level, where fewer roads share the sheet.
   const closeDetail = Math.max(1, zoom ** 0.24);
@@ -88,12 +102,21 @@ export default function App() {
       frame.geometryWidth / box.width,
       (frame.geometryWidth * 0.8) / box.height,
     );
-  const raster = useRasterProof(angled ? undefined : data, t, inkScale);
+  const sketch = t.name === "Antique sketch";
+  const raster = useRasterProof(
+    angled || sketch || isHistoricTheme(t.name) || isPlateTheme(t.name)
+      ? undefined
+      : data,
+    t,
+    inkScale,
+  );
   const aspect = box.width / box.height;
   const buildings = useBuildingView(
     angled,
     frame.centre,
     reliefWidth,
+    heightScale,
+    terrainScale,
     aspect,
     t,
     wireframe,
@@ -138,10 +161,15 @@ export default function App() {
   }
 
   const reset = () => {
-    setConfig((current) => ({ ...defaultPoster, filetype: current.filetype }));
+    setConfig((current) => ({
+      ...defaultPoster,
+      filetype: current.filetype,
+      outlineFonts: current.outlineFonts,
+    }));
   };
   async function download() {
-    if (!svgRef.current || !ready) return;
+    const original = svgRef.current;
+    if (!original || !ready || busy) return;
     setBusy(true);
     setExportError(false);
     const task = startActivity(
@@ -150,7 +178,13 @@ export default function App() {
     );
     let source = "";
     try {
-      const printable = svgRef.current.cloneNode(true) as SVGSVGElement;
+      const hasLettering = template !== "Map only";
+      if (sketch && hasLettering) await waitForAntiqueFont();
+      const printable = original.cloneNode(true) as SVGSVGElement;
+      const paper = printable.querySelector("[data-paper-texture]");
+      const texture = paper?.getAttribute("href");
+      if (paper && texture)
+        paper.setAttribute("href", await assetDataUrl(texture));
       printable.querySelector("[data-preview-image]")?.remove();
       printable.querySelector("[data-ground-preview]")?.remove();
       printable.querySelector("[data-vector-map]")?.removeAttribute("display");
@@ -164,27 +198,55 @@ export default function App() {
         art.setAttribute("height", String(1000 / aspect));
         reliefNode?.replaceWith(art);
       }
-      const blob = new Blob(
-        [new XMLSerializer().serializeToString(printable)],
-        { type: "image/svg+xml;charset=utf-8" },
-      );
-      source = URL.createObjectURL(blob);
-      let output = blob;
-      if (filetype === "PNG") {
-        const img = new Image();
-        img.src = source;
-        await img.decode();
-        const canvas = document.createElement("canvas");
-        canvas.width = Math.round((size.w / 25.4) * 300);
-        canvas.height = Math.round((size.h / 25.4) * 300);
-        const ctx = canvas.getContext("2d");
-        if (!ctx) throw Error();
-        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-        task.update(`${canvas.width} × ${canvas.height} px`);
-        output = await new Promise<Blob>((resolve, reject) =>
-          canvas.toBlob((b) => (b ? resolve(b) : reject()), "image/png"),
+      if (
+        hasLettering &&
+        filetype !== "PNG" &&
+        (outlineFonts || filetype === "PDF")
+      ) {
+        if (filetype === "PDF" && !outlineFonts) {
+          const { positionPdfLettering } = await import("./posterPdf");
+          positionPdfLettering(printable, original);
+        }
+        const { outlineLettering } = await import("./outlineLettering");
+        // PDF's standard fonts cover Western lettering. Preserve other scripts
+        // with the same browser-shaped contours used by the outline option.
+        await outlineLettering(
+          printable,
+          original,
+          (node) =>
+            outlineFonts ||
+            /[^\u0020-\u007e\u00a0-\u00ff]/u.test(node.textContent ?? ""),
+          sketch ? embedAntiqueFont : undefined,
         );
-        output = await setPrintResolution(output);
+      }
+      let output: Blob;
+      if (filetype === "PDF") {
+        const { posterPdf } = await import("./posterPdf");
+        output = await posterPdf(printable, size, sketch);
+      } else {
+        if (sketch && hasLettering && (filetype === "PNG" || !outlineFonts)) {
+          await embedAntiqueFont(printable);
+        }
+        output = new Blob([new XMLSerializer().serializeToString(printable)], {
+          type: "image/svg+xml;charset=utf-8",
+        });
+        if (filetype === "PNG") {
+          source = URL.createObjectURL(output);
+          const img = new Image();
+          img.src = source;
+          await img.decode();
+          const canvas = document.createElement("canvas");
+          canvas.width = Math.round((size.w / 25.4) * 300);
+          canvas.height = Math.round((size.h / 25.4) * 300);
+          const ctx = canvas.getContext("2d");
+          if (!ctx) throw Error();
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          task.update(`${canvas.width} × ${canvas.height} px`);
+          output = await new Promise<Blob>((resolve, reject) =>
+            canvas.toBlob((b) => (b ? resolve(b) : reject()), "image/png"),
+          );
+          output = await setPrintResolution(output, angled && terrainScale > 0);
+        }
       }
       const url = URL.createObjectURL(output);
       const link = document.createElement("a");
@@ -265,7 +327,7 @@ export default function App() {
           </section>
           <section>
             <h2>
-              <i>02</i>Colour theme
+              <i>02</i>Map style
             </h2>
             <div className={styles.themes}>
               {themes.map((v, i) => (
@@ -277,38 +339,45 @@ export default function App() {
                   onClick={() => setField("theme", i)}
                 >
                   <span className={styles.tile} style={{ background: v.land }}>
-                    <svg
-                      viewBox="0 0 120 70"
-                      preserveAspectRatio="xMidYMid slice"
-                      aria-hidden="true"
-                    >
-                      <g
-                        transform="rotate(-21 60 35)"
-                        fill="none"
-                        stroke={v.minor}
-                        strokeWidth="1.3"
+                    {v.preview ? (
+                      <img
+                        alt=""
+                        src={`${import.meta.env.BASE_URL}style-previews/${v.preview}`}
+                      />
+                    ) : (
+                      <svg
+                        viewBox="0 0 120 70"
+                        preserveAspectRatio="xMidYMid slice"
+                        aria-hidden="true"
                       >
+                        <g
+                          transform="rotate(-21 60 35)"
+                          fill="none"
+                          stroke={v.minor}
+                          strokeWidth="1.3"
+                        >
+                          <path
+                            d={Array.from(
+                              { length: 13 },
+                              (_, j) =>
+                                `M${j * 13 - 22} -30v130 M-35 ${j * 12 - 30}h200`,
+                            ).join(" ")}
+                          />
+                        </g>
                         <path
-                          d={Array.from(
-                            { length: 13 },
-                            (_, j) =>
-                              `M${j * 13 - 22} -30v130 M-35 ${j * 12 - 30}h200`,
-                          ).join(" ")}
+                          d="M-12 73C17 75 23 23 55 33S81 6 130 0"
+                          stroke={v.water}
+                          strokeWidth="13"
+                          fill="none"
                         />
-                      </g>
-                      <path
-                        d="M-12 73C17 75 23 23 55 33S81 6 130 0"
-                        stroke={v.water}
-                        strokeWidth="13"
-                        fill="none"
-                      />
-                      <path
-                        d="M-4 10 39 30 77 48 126 56 M51 -10 69 23 99 80 M18 86 54 42 72 25 126 13"
-                        stroke={v.main}
-                        strokeWidth="2.5"
-                        fill="none"
-                      />
-                    </svg>
+                        <path
+                          d="M-4 10 39 30 77 48 126 56 M51 -10 69 23 99 80 M18 86 54 42 72 25 126 13"
+                          stroke={v.main}
+                          strokeWidth="2.5"
+                          fill="none"
+                        />
+                      </svg>
+                    )}
                     {i === theme && (
                       <b>
                         <Check size={10} strokeWidth={3} />
@@ -328,6 +397,17 @@ export default function App() {
               value={template}
               onChange={(next) => setField("template", next)}
             />
+            {template === "Cartouche" && (
+              <div className={styles.plaqueControls}>
+                <span>Drag the plaque to position it.</span>
+                <button
+                  type="button"
+                  onClick={() => setField("cartouchePosition", centreCartouche)}
+                >
+                  Centre plaque
+                </button>
+              </div>
+            )}
             {isPrintLayout(template) && (
               <label className={styles.layoutDetail}>
                 <input
@@ -387,20 +467,22 @@ export default function App() {
               </fieldset>
             )}
           </section>
-          <details className={styles.lettering}>
-            <summary>
-              Poster lettering <ChevronDown size={14} />
-            </summary>
-            <label>
-              Title
-              <input
-                maxLength={maximumTitleLength}
-                placeholder={city.city}
-                value={caption}
-                onChange={(e) => setField("caption", e.target.value)}
-              />
-            </label>
-          </details>
+          {template !== "Map only" && (
+            <details className={styles.lettering}>
+              <summary>
+                Poster lettering <ChevronDown size={14} />
+              </summary>
+              <label>
+                Title
+                <input
+                  maxLength={maximumTitleLength}
+                  placeholder={city.city}
+                  value={caption}
+                  onChange={(e) => setField("caption", e.target.value)}
+                />
+              </label>
+            </details>
+          )}
           <div className={styles.source}>
             <Globe2 size={15} />
             <div>
@@ -413,6 +495,18 @@ export default function App() {
                 OpenStreetMap
               </a>
               <small>© contributors · OpenMapTiles · OpenFreeMap</small>
+              {angled && terrainScale > 0 && (
+                <small>
+                  Elevation from Mapzen ·{" "}
+                  <a
+                    href={`${import.meta.env.BASE_URL}terrain-credits.txt`}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    Terrain data credits
+                  </a>
+                </small>
+              )}
               <small>
                 Place names from{" "}
                 <a
@@ -457,6 +551,39 @@ export default function App() {
                 Wireframe
               </label>
             )}
+            {angled && (
+              <label className={styles.heightScale}>
+                Building height
+                <input
+                  type="range"
+                  min="1"
+                  max={maximumHeightScale}
+                  step=".25"
+                  value={heightScale}
+                  aria-valuetext={`${heightScale} times mapped height`}
+                  onChange={(event) =>
+                    setField("heightScale", event.currentTarget.valueAsNumber)
+                  }
+                />
+                <output>{heightScale}×</output>
+              </label>
+            )}
+            {angled && (
+              <label className={styles.terrainScale}>
+                Terrain
+                <select
+                  value={terrainScale}
+                  onChange={(event) =>
+                    setField("terrainScale", Number(event.currentTarget.value))
+                  }
+                >
+                  <option value={0}>Flat</option>
+                  <option value={1}>1×</option>
+                  <option value={2}>2×</option>
+                  <option value={3}>3×</option>
+                </select>
+              </label>
+            )}
             <span>
               {size.name} <em>/</em> {orientation}
             </span>
@@ -472,10 +599,12 @@ export default function App() {
               >
                 <Poster
                   template={template}
+                  cartouchePosition={cartouchePosition}
                   detail={detail}
                   box={box}
                   angled={angled}
                   relief={buildings.image}
+                  terrainScale={terrainScale}
                   camera={camera}
                   reliefWidth={reliefWidth}
                   inkScale={inkScale}
@@ -500,6 +629,13 @@ export default function App() {
                   setDragging={setDragging}
                   height={(600 * size.h) / size.w}
                 />
+                {template === "Cartouche" && (
+                  <CartoucheHandle
+                    height={(600 * size.h) / size.w}
+                    position={cartouchePosition}
+                    onChange={(point) => setField("cartouchePosition", point)}
+                  />
+                )}
               </div>
             ) : (
               <div role="status">
@@ -600,10 +736,12 @@ export default function App() {
           File format
           <select
             value={filetype}
+            disabled={busy}
             onChange={(e) => setField("filetype", e.target.value)}
           >
             <option value="PNG">PNG image</option>
             <option value="SVG">SVG vector</option>
+            <option value="PDF">PDF document</option>
           </select>
         </label>
         <small>
@@ -611,6 +749,19 @@ export default function App() {
             ? `${Math.round((size.w / 25.4) * 300)} × ${Math.round((size.h / 25.4) * 300)} px`
             : `${size.w} × ${size.h} mm · Scalable vector`}
         </small>
+        {filetype !== "PNG" && template !== "Map only" && (
+          <label className={styles.outlineOption}>
+            <input
+              type="checkbox"
+              checked={outlineFonts}
+              disabled={busy}
+              onChange={(e) =>
+                setField("outlineFonts", e.currentTarget.checked)
+              }
+            />
+            Convert lettering to outlines
+          </label>
+        )}
         <a
           className={styles.creditLink}
           download="Atlas Press - map credit label.svg"
@@ -618,6 +769,15 @@ export default function App() {
         >
           Download map credit label
         </a>
+        {angled && terrainScale > 0 && (
+          <a
+            className={styles.creditLink}
+            href={`${import.meta.env.BASE_URL}terrain-credits.txt`}
+            download
+          >
+            Download terrain credits
+          </a>
+        )}
         {exportError && <p role="alert">Export failed. Please try again.</p>}
         <button
           type="button"

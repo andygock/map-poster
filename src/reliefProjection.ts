@@ -4,6 +4,7 @@ const radians = Math.PI / 180;
 export const defaultReliefPitch = Math.acos(reliefGroundY) / radians;
 
 export const maximumReliefPitch = 85;
+export const maximumHeightScale = 3;
 
 /** The relief is an orthographic drawing. Limit its ground strip in map
  * units so approaching a horizontal sight line cannot expose infinite tiles.

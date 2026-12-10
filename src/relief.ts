@@ -10,6 +10,8 @@ export interface ReliefOptions {
   lat: number;
   lon: number;
   widthMetres: number;
+  heightScale: number;
+  terrainScale: number;
   aspect: number;
   theme: Theme;
   wireframe: boolean;

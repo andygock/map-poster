@@ -60,7 +60,7 @@ async function drawTile(
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("Ground preview unavailable");
   const colours = materials(theme);
-  ctx.fillStyle = theme.land;
+  ctx.fillStyle = colours.land;
   ctx.fillRect(0, 0, pixels, pixels);
   for (const group of ["parks", "water"] as const) {
     ctx.fillStyle = colours[group];

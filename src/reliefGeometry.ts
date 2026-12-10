@@ -8,11 +8,17 @@ import type { ReliefArtwork, ReliefOptions, ReliefProgress } from "./relief";
 import {
   distanceZoom,
   horizonStops,
+  maximumHeightScale,
   maximumReliefPitch,
   reliefFraming,
   reliefPan,
   reliefProjection,
 } from "./reliefProjection";
+import {
+  loadTerrainElevation,
+  type TerrainElevation,
+} from "./terrainElevation";
+import { terrainSurface } from "./terrainSurface";
 import { clipRing, fetchTile, type TilePosition } from "./tileSource";
 
 interface Point {
@@ -28,7 +34,9 @@ interface Bounds {
 }
 
 type GroundLayer = "parks" | "water" | "lanes" | "streets" | "arteries";
-type LayerPaths = Record<GroundLayer, string[]>;
+type LayerPaths = Record<GroundLayer, string[]> & {
+  terrain: ReturnType<typeof terrainSurface>;
+};
 type Ground = (point: Point) => Point;
 type Building = {
   depth: number;
@@ -58,11 +66,33 @@ const streets = new Set(["tertiary", "secondary"]);
 const arteries = new Set(["primary", "trunk", "motorway"]);
 
 function frameFor(
-  { lat, lon, widthMetres, aspect, bearing, pitch }: ReliefOptions,
+  {
+    lat,
+    lon,
+    widthMetres,
+    heightScale,
+    terrainScale,
+    aspect,
+    bearing,
+    pitch,
+  }: ReliefOptions,
   zoom = buildingZoom,
 ) {
   if (
-    ![lat, lon, widthMetres, aspect, bearing, pitch].every(Number.isFinite) ||
+    ![
+      lat,
+      lon,
+      widthMetres,
+      heightScale,
+      terrainScale,
+      aspect,
+      bearing,
+      pitch,
+    ].every(Number.isFinite) ||
+    terrainScale < 0 ||
+    terrainScale > 3 ||
+    heightScale < 1 ||
+    heightScale > maximumHeightScale ||
     widthMetres <= 0 ||
     aspect <= 0 ||
     pitch < 0 ||
@@ -93,6 +123,9 @@ function frameFor(
     metresPerTile,
     height,
     unitsPerMetre,
+    heightScale,
+    terrainScale,
+    terrain: undefined as TerrainElevation | undefined,
     view,
     shadow,
     bearing,
@@ -114,14 +147,20 @@ function positionsFor(frame: Frame, includeBuildings: boolean) {
   } = frame;
   const margin = 15 / unitsPerMetre;
   const halfWidth = width / (2 * unitsPerMetre) + margin;
-  const far = (frame.horizon - frame.originY) / unitsPerMetre - margin;
-  const near = (frame.height - frame.originY) / unitsPerMetre + margin;
+  // Nearby land outside the flat crop can become visible when projected uphill.
+  const slopeMargin = frame.terrainScale
+    ? Math.min(600 * frame.terrainScale * view.rise, view.ground * 1500)
+    : 0;
+  const far =
+    (frame.horizon - frame.originY) / unitsPerMetre - margin - slopeMargin;
+  const near =
+    (frame.height - frame.originY) / unitsPerMetre + margin + slopeMargin;
   // Allow for roofs rising into the near edge and shadows falling into the crop.
   // Beyond 70 degrees a fixed ground-depth allowance bounds off-screen work.
   const rise = includeBuildings
-    ? Math.min(view.rise * 1000, view.ground * 2750)
+    ? Math.min(view.rise * 1000 * frame.heightScale, view.ground * 2750)
     : 0;
-  const shadow = includeBuildings ? 1000 : 0;
+  const shadow = includeBuildings ? 1000 * frame.heightScale : 0;
   const points = [-halfWidth, halfWidth].flatMap((x) =>
     [far, near].flatMap((y) => {
       const ground = reliefPan(x, y, frame.bearing, frame.pitch);
@@ -293,11 +332,15 @@ function mix(a: string, b: string, weight: number) {
 }
 
 export function materials(theme: Theme) {
-  const roof = mix(theme.paper, theme.land, 0.18);
+  const figureGround = theme.name === "Figure Ground";
+  const roof = figureGround
+    ? theme.ink
+    : (theme.footprint ?? mix(theme.paper, theme.land, 0.18));
   const litWall = mix(roof, theme.ink, 0.32);
   const darkWall = mix(roof, theme.ink, 0.62);
   return {
-    land: theme.land,
+    land: figureGround ? theme.paper : theme.land,
+    sketch: theme.name === "Antique sketch",
     roofLine: theme.wireInk ?? theme.ink,
     water: theme.water,
     parks: theme.parks,
@@ -316,12 +359,70 @@ export function materials(theme: Theme) {
 
 type Materials = ReturnType<typeof materials>;
 
+function tileElevation(
+  frame: Frame,
+  position: TilePosition,
+  x: number,
+  y: number,
+) {
+  // Buffered vector features may extend beyond the downloaded outer tile.
+  return (
+    frame.terrain?.(
+      (position.x + Math.max(0, Math.min(1, x))) / frame.tileCount,
+      (position.y + Math.max(0, Math.min(1, y))) / frame.tileCount,
+    ) ?? 0
+  );
+}
+
+function drapeLine(points: Point[], ground: Ground, spacing: number) {
+  const projected = [ground(points[0])];
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1],
+      b = points[i];
+    const dx = b.x - a.x,
+      dy = b.y - a.y;
+    const segments = Math.max(1, Math.ceil(Math.hypot(dx, dy) / spacing));
+    for (let j = 1; j <= segments; j++)
+      projected.push(
+        ground({ x: a.x + (dx * j) / segments, y: a.y + (dy * j) / segments }),
+      );
+  }
+  return projected;
+}
+
 function addGround(
   tile: VectorTile,
   position: TilePosition,
   frame: Frame,
   layers: LayerPaths,
+  colour: string,
 ) {
+  const divisions = Math.max(
+    8,
+    Math.min(64, Math.ceil((frame.metresPerTile * frame.unitsPerMetre) / 18)),
+  );
+  const rise = frame.unitsPerMetre * frame.view.rise;
+  if (frame.terrain) {
+    const project = groundFor(position, 1, frame);
+    const patches = terrainSurface(
+      position,
+      divisions,
+      (x, y) => {
+        const point = project({ x, y });
+        const elevation = tileElevation(frame, position, x, y);
+        return {
+          x: point.x,
+          y: point.y - elevation * rise,
+          depth: point.y,
+          elevation,
+        };
+      },
+      frame.metresPerTile,
+      colour,
+      { width, top: frame.horizon, bottom: frame.height },
+    );
+    layers.terrain.push(...patches);
+  }
   for (const name of [
     "park",
     "landuse",
@@ -331,7 +432,21 @@ function addGround(
   ]) {
     const layer = tile.layers[name];
     if (!layer) continue;
-    const ground = groundFor(position, layer.extent, frame);
+    const project = groundFor(position, layer.extent, frame);
+    const ground: Ground = frame.terrain
+      ? (point) =>
+          offset(
+            project(point),
+            0,
+            -rise *
+              tileElevation(
+                frame,
+                position,
+                point.x / layer.extent,
+                point.y / layer.extent,
+              ),
+          )
+      : project;
     // Include strokes whose centreline lies just outside the print crop.
     const margin = 10;
     for (let index = 0; index < layer.length; index++) {
@@ -342,15 +457,18 @@ function addGround(
       if (
         bounds.left > width + margin ||
         bounds.right < -margin ||
-        bounds.top > frame.height + margin ||
-        bounds.bottom < frame.horizon - margin
+        (!frame.terrain &&
+          (bounds.top > frame.height + margin ||
+            bounds.bottom < frame.horizon - margin))
       )
         continue;
       const fill = feature.type === 3;
       for (const line of feature.loadGeometry()) {
         const points = fill ? clipRing(line, layer.extent) : line;
         if (points.length >= (fill ? 3 : 2)) {
-          const projected = points.map(ground);
+          const projected = frame.terrain
+            ? drapeLine(points, ground, layer.extent / divisions)
+            : points.map(ground);
           // Keep road stroke widths on the ground plane as the camera tilts.
           if (!fill)
             for (const point of projected) point.y /= frame.view.ground;
@@ -497,6 +615,21 @@ function shadowPath(rings: Point[][], dx: number, dy: number, start: number) {
   return rings.map((ring) => path(ring.map(shift))).join("") + strips.join("");
 }
 
+// A pen leaves a tapered mark. Keep the two ends on the surveyed edge and
+// vary pressure across its middle so adjoining roofs still meet.
+function penEdge(a: Point, b: Point) {
+  const dx = b.x - a.x,
+    dy = b.y - a.y;
+  const length = Math.hypot(dx, dy);
+  if (length < 1) return "";
+  const weight = Math.min(length / 6, 0.65 + 0.26 * Math.sin(length));
+  const x = (a.x + b.x) / 2,
+    y = (a.y + b.y) / 2;
+  const nx = (-dy / length) * weight,
+    ny = (dx / length) * weight;
+  return `M${number(a.x)} ${number(a.y)}Q${number(x + nx)} ${number(y + ny)} ${number(b.x)} ${number(b.y)}Q${number(x - nx * 0.65)} ${number(y - ny * 0.65)} ${number(a.x)} ${number(a.y)}Z`;
+}
+
 function buildingSvg(
   rings: Point[][],
   edges: Edge[],
@@ -517,7 +650,8 @@ function buildingSvg(
   for (const [a, b] of edges) {
     const roofA = offset(a, 0, -top);
     const roofB = offset(b, 0, -top);
-    if (outline) seams += path([roofA, roofB], false);
+    if (colours.sketch) seams += penEdge(roofA, roofB);
+    else if (outline) seams += path([roofA, roofB], false);
     // Both exterior and courtyard walls face the camera on left-going edges.
     // Recover the world normal so the light remains fixed as the camera turns.
     const dx = b.x - a.x;
@@ -541,9 +675,11 @@ function buildingSvg(
     .sort((a, b) => a.depth - b.depth)
     .map(({ d, colour }) => `<path d="${d}" fill="${colour}"/>`)
     .join("");
-  const roofEdges = outline
-    ? `<path d="${seams}" fill="none" stroke="${colours.edge}" stroke-width=".55" stroke-linecap="round"/>`
-    : "";
+  const roofEdges = colours.sketch
+    ? `<path d="${seams}" fill="${colours.roofLine}" opacity=".82"/>`
+    : outline
+      ? `<path d="${seams}" fill="none" stroke="${colours.edge}" stroke-width=".55" stroke-linecap="round"/>`
+      : "";
   return `${sides}<path d="${roofs.join("")}" fill="${colours.roof}"/>${roofEdges}`;
 }
 
@@ -555,6 +691,7 @@ function constructionSvg(
   base: number,
   line: string,
   roofLine: string,
+  sketch: boolean,
 ) {
   let roofs = "";
   let bases = "";
@@ -563,7 +700,9 @@ function constructionSvg(
   for (const [start, end] of footprint.edges) {
     const a = ground(start);
     const b = ground(end);
-    roofs += path([offset(a, 0, -top), offset(b, 0, -top)], false);
+    const roofA = offset(a, 0, -top),
+      roofB = offset(b, 0, -top);
+    roofs += sketch ? penEdge(roofA, roofB) : path([roofA, roofB], false);
     if (!raised) continue;
     bases += path([offset(a, 0, -base), offset(b, 0, -base)], false);
     // A tile cut is not a building corner. Extend real uprights slightly
@@ -576,7 +715,10 @@ function constructionSvg(
   const frame = raised
     ? `<path d="${bases}" stroke-dasharray="2.4 1.6" opacity=".65"/><path d="${uprights}"/>`
     : "";
-  return `<g fill="none" stroke="${line}" stroke-width=".48">${frame}<path d="${roofs}" stroke="${roofLine}" stroke-width=".75" stroke-linecap="round"/></g>`;
+  const roofInk = sketch
+    ? `fill="${roofLine}" stroke="none"`
+    : `stroke="${roofLine}" stroke-width=".75" stroke-linecap="round"`;
+  return `<g fill="none" stroke="${line}" stroke-width=".48">${frame}<path d="${roofs}" ${roofInk}/></g>`;
 }
 
 function addBuildings(
@@ -590,7 +732,7 @@ function addBuildings(
 ) {
   const layer = tile.layers.building;
   if (!layer) return;
-  const ground = groundFor(position, layer.extent, frame);
+  const project = groundFor(position, layer.extent, frame);
   const { tileCount } = frame;
   const tileKey = `${((position.x % tileCount) + tileCount) % tileCount}/${position.y}`;
   for (let index = 0; index < layer.length; index++) {
@@ -600,9 +742,10 @@ function addBuildings(
       continue;
     const metres = heightMetres(render_height);
     const minHeight = Math.min(metres, heightMetres(render_min_height));
-    const size = metres * frame.unitsPerMetre;
+    const verticalUnits = frame.unitsPerMetre * frame.heightScale;
+    const size = metres * verticalUnits;
     const top = size * frame.view.rise;
-    const base = minHeight * frame.unitsPerMetre * frame.view.rise;
+    const base = minHeight * verticalUnits * frame.view.rise;
     const dx = size * frame.shadow.x;
     const dy = size * frame.shadow.y;
     const isVisible = (bounds: Bounds) =>
@@ -622,20 +765,37 @@ function addBuildings(
         },
         frame.height,
       );
-    const featureFrame = featureBounds(feature, ground);
-    if (frame.horizon > 0 && featureFrame.bottom < frame.horizon) continue;
-    if (!isVisible(featureFrame) && !castsShadow(featureFrame)) continue;
+    if (!frame.terrain) {
+      const featureFrame = featureBounds(feature, project);
+      if (frame.horizon > 0 && featureFrame.bottom < frame.horizon) continue;
+      if (!isVisible(featureFrame) && !castsShadow(featureFrame)) continue;
+    }
 
     for (const footprint of prepareFootprints(
       tile,
       `${tileKey}/${index}`,
       feature,
     )) {
-      const bounds = projectBounds(footprint.bounds, ground);
+      // Anchor the whole building to one sampled foundation so roofs remain level.
+      const bounds2d = footprint.bounds;
+      const lift =
+        tileElevation(
+          frame,
+          position,
+          (bounds2d.left + bounds2d.right) / (2 * layer.extent),
+          (bounds2d.top + bounds2d.bottom) / (2 * layer.extent),
+        ) *
+        frame.unitsPerMetre *
+        frame.view.rise;
+      const ground: Ground = lift
+        ? (point) => offset(project(point), 0, -lift)
+        : project;
+      const bounds = projectBounds(bounds2d, ground);
       if (!isVisible(bounds) && !castsShadow(bounds)) continue;
       const outer = footprint.rings[0].map(ground);
       const outlineBounds = ringBounds(outer);
-      if (frame.horizon > 0 && outlineBounds.bottom < frame.horizon) continue;
+      if (frame.horizon > 0 && outlineBounds.bottom + lift < frame.horizon)
+        continue;
       const visible = isVisible(outlineBounds);
       const shadow = castsShadow(outlineBounds);
       if (!visible && !shadow) continue;
@@ -647,7 +807,7 @@ function addBuildings(
       if (visible) {
         buildings.push({
           // Along the same sight line, a footprint lower in camera space is closer.
-          depth: outlineBounds.bottom,
+          depth: outlineBounds.bottom + lift,
           elevation: metres,
           svg: wireframe
             ? constructionSvg(
@@ -658,6 +818,7 @@ function addBuildings(
                 base,
                 colours.roofLine,
                 colours.roofLine,
+                colours.sketch,
               )
             : buildingSvg(
                 rings,
@@ -677,11 +838,25 @@ function addBuildings(
 
 function groundSvg(frame: Frame, layers: LayerPaths, colours: Materials) {
   const roadWidth = Math.max(1.2, Math.min(9, frame.unitsPerMetre * 6));
-  return `<rect width="${width}" height="${frame.height}" fill="${colours.land}"/><path d="${layers.parks.join("")}" fill="${colours.parks}"/><path d="${layers.water.join("")}" fill="${colours.water}"/><g fill="none" stroke-linecap="round" stroke-linejoin="round" transform="scale(1 ${frame.view.ground})"><path d="${layers.lanes.join("")}" stroke="${colours.lanes}" stroke-width="${number(roadWidth * 0.47)}"/><path d="${layers.streets.join("")}" stroke="${colours.streets}" stroke-width="${number(roadWidth * 0.73)}"/><path d="${layers.arteries.join("")}" stroke="${colours.arteries}" stroke-width="${number(roadWidth)}"/></g>`;
+  const patches = layers.terrain.sort((a, b) => a.depth - b.depth);
+  const mesh = patches
+    .map(
+      (p) =>
+        `<path d="${p.d}" fill="${p.colour}" stroke="${p.colour}" stroke-width=".26"/>`,
+    )
+    .join("");
+  return `<rect width="${width}" height="${frame.height}" fill="${colours.land}"/>${mesh}<path d="${layers.parks.join("")}" fill="${colours.parks}"/><path d="${layers.water.join("")}" fill="${colours.water}"/><g fill="none" stroke-linecap="round" stroke-linejoin="round" transform="scale(1 ${frame.view.ground})"><path d="${layers.lanes.join("")}" stroke="${colours.lanes}" stroke-width="${number(roadWidth * 0.47)}"/><path d="${layers.streets.join("")}" stroke="${colours.streets}" stroke-width="${number(roadWidth * 0.73)}"/><path d="${layers.arteries.join("")}" stroke="${colours.arteries}" stroke-width="${number(roadWidth)}"/></g>`;
 }
 
 function emptyLayers(): LayerPaths {
-  return { parks: [], water: [], lanes: [], streets: [], arteries: [] };
+  return {
+    parks: [],
+    water: [],
+    lanes: [],
+    streets: [],
+    arteries: [],
+    terrain: [],
+  };
 }
 
 export async function buildRelief(
@@ -692,14 +867,15 @@ export async function buildRelief(
   signal?.throwIfAborted();
   const frame = frameFor(options);
   let positions = positionsFor(frame, true);
-  if (positions.length > 128 && options.pitch <= 70) {
+  const expanded = options.terrainScale > 0 || options.heightScale > 1;
+  if (positions.length > 128 && options.pitch <= 70 && !expanded) {
     throw new Error("Zoom in to load the relief map for this area.");
   }
   // Keep full-resolution buildings near the target. A coarser ground pass
   // still covers the entire visible strip when detailed tiles exceed budget.
   let groundFrame = frame;
   const separateGround =
-    options.pitch > 70 && positions.length > detailTileBudget;
+    (options.pitch > 70 || expanded) && positions.length > detailTileBudget;
   if (separateGround) {
     const distance = (p: TilePosition) =>
       (p.x + 0.5 - frame.centreX) ** 2 + (p.y + 0.5 - frame.centreY) ** 2;
@@ -730,6 +906,17 @@ export async function buildRelief(
   farFrame.pitch = (Math.acos(frame.distantGround) * 180) / Math.PI;
   const nearTileCount = positions.length;
   if (frame.horizon > 0) positions.push(...positionsFor(farFrame, false));
+  if (options.terrainScale) {
+    const elevation = await loadTerrainElevation(positions, signal);
+    const datum = elevation(
+      frame.centreX / frame.tileCount,
+      frame.centreY / frame.tileCount,
+    );
+    // Use one local vertical datum across the foreground and distant strip.
+    const relative: TerrainElevation = (x, y) =>
+      (elevation(x, y) - datum) * options.terrainScale;
+    frame.terrain = groundFrame.terrain = farFrame.terrain = relative;
+  }
   const colours = materials(options.theme);
   const buildings: Building[] = [];
   const shadows: string[] = [];
@@ -746,12 +933,12 @@ export async function buildRelief(
       signal?.throwIfAborted();
       const position = batch[offset];
       if (index + offset >= nearTileCount) {
-        addGround(tile, position, farFrame, distanceLayers);
+        addGround(tile, position, farFrame, distanceLayers, colours.land);
         report?.(++completed, positions.length);
         continue;
       }
       if (position.zoom === groundFrame.zoom)
-        addGround(tile, position, groundFrame, layers);
+        addGround(tile, position, groundFrame, layers, colours.land);
       if (position.zoom === buildingZoom)
         addBuildings(
           tile,
