@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { startActivity } from "./ActivityStatus";
+import { startMapActivity } from "./ActivityStatus";
 import type { City } from "./maps";
 import type { Theme } from "./palette";
 import { defaultReliefPitch, type ReliefOptions, renderRelief } from "./relief";
@@ -86,21 +86,18 @@ export function useBuildingView(
   useEffect(() => {
     if (!enabled || dragging || finalKey === scene.key) return;
     const controller = new AbortController();
-    let activity: ReturnType<typeof startActivity> | undefined;
+    let activity: ReturnType<typeof startMapActivity> | undefined;
     const timer = setTimeout(async () => {
-      const job = startActivity(
+      const job = startMapActivity(
         scene.terrainScale
-          ? "Drawing terrain and buildings"
-          : "Drawing buildings",
+          ? "Preparing terrain and buildings"
+          : "Preparing buildings",
         scene.city,
+        "Drawing the relief map",
       );
       activity = job;
       try {
-        const result = await renderRelief(
-          scene,
-          controller.signal,
-          (done, total) => job.update(`${done} / ${total} tiles`),
-        );
+        const result = await renderRelief(scene, controller.signal, job.report);
         if (controller.signal.aborted) return;
         const imageUrl = (svg: string) =>
           URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
@@ -117,11 +114,7 @@ export function useBuildingView(
             : result.count
               ? "Building view ready"
               : "No 3D coverage",
-          result.count
-            ? `${result.count.toLocaleString()} footprint parts`
-            : scene.terrainScale
-              ? "Terrain relief"
-              : "Try a nearby area",
+          result.count || scene.terrainScale ? undefined : "Try a nearby area",
         );
       } catch (error) {
         if (!controller.signal.aborted) {

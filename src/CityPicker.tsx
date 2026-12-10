@@ -42,18 +42,37 @@ export function CityPicker({
   }
   async function search() {
     if (query.trim().length < 2 || pending) return;
-    const task = startActivity("Finding places", query.trim());
+    const task = startActivity("Finding places", query.trim(), 1);
     const controller = new AbortController();
     request.current = controller;
     setPending(true);
     setError(false);
     try {
-      const matches = await searchPlaces(query.trim(), controller.signal);
+      let origin = "";
+      const matches = await searchPlaces(
+        query.trim(),
+        controller.signal,
+        (source) => {
+          origin = {
+            bundled: "Bundled index",
+            memory: "Reused search",
+            network: "Online search",
+          }[source];
+          task.update(
+            query.trim(),
+            {
+              bundled: "Searching bundled places",
+              memory: "Reusing place search",
+              network: "Searching for places online",
+            }[source],
+          );
+        },
+      );
       if (!controller.signal.aborted) {
         setResults(matches);
         task.finish(
           "Search complete",
-          `${matches.length} ${matches.length === 1 ? "place" : "places"} found`,
+          `${matches.length} ${matches.length === 1 ? "place" : "places"} found · ${origin}`,
         );
       }
     } catch {

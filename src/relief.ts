@@ -1,3 +1,4 @@
+import type { LoadProgress, ReportLoadProgress } from "./mapProgress";
 import type { Theme } from "./palette";
 
 export {
@@ -24,8 +25,6 @@ export interface ReliefArtwork {
   count: number;
 }
 
-export type ReliefProgress = (completed: number, total: number) => void;
-
 export type ReliefRequest =
   | { id: number; options: ReliefOptions }
   | { id: number; abort: true };
@@ -33,14 +32,14 @@ export type ReliefRequest =
 export type ReliefReply = { id: number } & (
   | { artwork: ReliefArtwork }
   | { error: string }
-  | { completed: number; total: number }
+  | { progress: LoadProgress }
 );
 
 type Pending = {
   resolve: (artwork: ReliefArtwork) => void;
   reject: (reason: unknown) => void;
   cleanUp: () => void;
-  report?: ReliefProgress;
+  report?: ReportLoadProgress;
 };
 
 const pending = new Map<number, Pending>();
@@ -55,8 +54,8 @@ function getWorker() {
   active.onmessage = ({ data }: MessageEvent<ReliefReply>) => {
     const request = pending.get(data.id);
     if (!request) return;
-    if ("completed" in data) {
-      request.report?.(data.completed, data.total);
+    if ("progress" in data) {
+      request.report?.(data.progress);
       return;
     }
     request.cleanUp();
@@ -78,7 +77,7 @@ function getWorker() {
 export async function renderRelief(
   options: ReliefOptions,
   signal?: AbortSignal,
-  onProgress?: ReliefProgress,
+  onProgress?: ReportLoadProgress,
 ): Promise<ReliefArtwork> {
   signal?.throwIfAborted();
   const active = getWorker();

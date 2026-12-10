@@ -1,5 +1,7 @@
-import { memo, useEffect, useState } from "react";
+import { memo, useEffect, useMemo, useState } from "react";
+import { startActivity } from "./ActivityStatus";
 import type { GroundTileReply, GroundTileRequest } from "./groundWorker";
+import type { TileSource } from "./mapProgress";
 import type { City } from "./maps";
 import type { Theme } from "./palette";
 import {
@@ -11,6 +13,7 @@ import {
 import type { Camera } from "./useBuildingView";
 
 let nextId = 0;
+type ReportPreview = (id: number, source?: TileSource | "checking") => void;
 
 const GroundTile = memo(function GroundTile({
   worker,
@@ -20,6 +23,7 @@ const GroundTile = memo(function GroundTile({
   y,
   left,
   top,
+  report,
 }: {
   worker: Worker;
   theme: Theme;
@@ -28,20 +32,28 @@ const GroundTile = memo(function GroundTile({
   y: number;
   left: number;
   top: number;
+  report: ReportPreview;
 }) {
   const [url, setUrl] = useState<string>();
   useEffect(() => {
     const id = ++nextId;
     let imageUrl: string | undefined;
     let retry: ReturnType<typeof setTimeout> | undefined;
-    const request = () =>
+    const request = () => {
+      report(id, "checking");
       worker.postMessage({
         id,
         theme,
         position: { zoom, x, y },
       } satisfies GroundTileRequest);
+    };
     function receive({ data }: MessageEvent<GroundTileReply>) {
       if (data.id !== id) return;
+      if ("source" in data) {
+        report(id, data.source);
+        return;
+      }
+      report(id);
       if (!data.blob) {
         retry = setTimeout(request, 5000);
         return;
@@ -49,16 +61,20 @@ const GroundTile = memo(function GroundTile({
       imageUrl = URL.createObjectURL(data.blob);
       setUrl(imageUrl);
     }
+    const failure = () => report(id);
     setUrl(undefined);
     worker.addEventListener("message", receive);
+    worker.addEventListener("error", failure);
     request();
     return () => {
       worker.removeEventListener("message", receive);
+      worker.removeEventListener("error", failure);
       worker.postMessage({ id, abort: true } satisfies GroundTileRequest);
       clearTimeout(retry);
       if (imageUrl) URL.revokeObjectURL(imageUrl);
+      report(id);
     };
-  }, [worker, theme, zoom, x, y]);
+  }, [worker, theme, zoom, x, y, report]);
   return url ? (
     <image href={url} x={left} y={top} width="1" height="1" />
   ) : null;
@@ -78,6 +94,34 @@ export function GroundPreview({
   theme: Theme;
 }) {
   const [worker, setWorker] = useState<Worker>();
+  const report = useMemo<ReportPreview>(() => {
+    const pending = new Map<number, TileSource | "checking">();
+    let task: ReturnType<typeof startActivity> | undefined;
+    return (id, source) => {
+      if (source) pending.set(id, source);
+      else if (!pending.delete(id)) return;
+
+      if (!pending.size) {
+        task?.finish();
+        task = undefined;
+        return;
+      }
+      const sources = [...pending.values()];
+      const remote = sources.filter((value) => value === "network").length;
+      const cached = sources.filter((value) => value === "cache").length;
+      const title = remote
+        ? "Downloading ground preview"
+        : cached
+          ? "Reading ground preview from cache"
+          : "Checking ground preview cache";
+      const detail =
+        [cached ? `${cached} cached` : "", remote ? `${remote} remote` : ""]
+          .filter(Boolean)
+          .join(" · ") || "Finding tiles";
+      if (task) task.update(detail, title);
+      else task = startActivity(title, detail, -1);
+    };
+  }, []);
   useEffect(() => {
     const renderer = new Worker(new URL("./groundWorker.ts", import.meta.url), {
       type: "module",
@@ -151,6 +195,7 @@ export function GroundPreview({
               y={ty}
               left={tx - originX}
               top={ty - originY}
+              report={report}
             />,
           );
         }

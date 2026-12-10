@@ -24,7 +24,11 @@ import {
   useState,
 } from "react";
 import { Link } from "wouter";
-import { ActivityStatus, startActivity } from "./ActivityStatus";
+import {
+  ActivityStatus,
+  startActivity,
+  startMapActivity,
+} from "./ActivityStatus";
 import { embedAntiqueFont, waitForAntiqueFont } from "./antiqueFont";
 import { artworkBox, printPalette, supportsMapBorder } from "./artwork";
 import { CartoucheHandle } from "./CartoucheHandle";
@@ -197,17 +201,21 @@ export default function App() {
   useEffect(() => {
     if (!roadFrame || !frame.ready || dragging || detailedRoads) return;
     const request = new AbortController();
-    let task: ReturnType<typeof startActivity> | undefined;
-    void loadCachedDetailedRoads(roadFrame, request.signal, (done, total) => {
-      task ??= startActivity("Rendering saved high detail", city.city);
-      task.update(`Road tiles ${done} / ${total}`);
+    let task: ReturnType<typeof startMapActivity> | undefined;
+    void loadCachedDetailedRoads(roadFrame, request.signal, (progress) => {
+      task ??= startMapActivity(
+        "Checking saved high detail",
+        city.city,
+        "Drawing detailed roads",
+      );
+      task.report(progress);
     })
       .catch(() => null)
       .then((roads) => {
         if (request.signal.aborted) return;
         if (roads) setRoadDetail({ key: roadKey, roads });
         setCheckedRoadFrame(roadFrame);
-        task?.finish(roads ? "High detail ready" : undefined, city.city);
+        task?.finish(roads ? "High detail ready" : undefined);
       });
     return () => {
       request.abort();
@@ -293,17 +301,21 @@ export default function App() {
     const request = new AbortController();
     roadRequest.current = request;
     setFetchingRoads(true);
-    const task = startActivity("Fetching high detail", city.city);
+    const task = startMapActivity(
+      "Preparing high detail",
+      city.city,
+      "Drawing detailed roads",
+    );
     try {
       const roads = await loadDetailedRoads(
         roadFrame,
         request.signal,
-        (done, total) => task.update(`Road tiles ${done} / ${total}`),
+        task.report,
       );
       if (request.signal.aborted) task.finish();
       else {
         setRoadDetail({ key: roadKey, roads });
-        task.finish("High detail ready", city.city);
+        task.finish("High detail ready");
       }
     } catch {
       if (request.signal.aborted) task.finish();
@@ -325,6 +337,7 @@ export default function App() {
     const task = startActivity(
       "Exporting poster",
       `${filetype} · ${size.name}`,
+      2,
     );
     let source = "";
     try {
@@ -465,7 +478,7 @@ export default function App() {
                 disabled={fetchingRoads || !ready || dragging}
                 onClick={fetchHighDetail}
               >
-                {fetchingRoads ? "Fetching high detail…" : "Fetch high detail"}
+                {fetchingRoads ? "Preparing high detail…" : "Fetch high detail"}
               </button>
             ))}
           <Link

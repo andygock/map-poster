@@ -773,8 +773,8 @@
   z-index: 5;
   right: 16px;
   bottom: 14px;
-  width: 180px;
-  height: 42px;
+  width: min(245px, calc(100vw - 32px));
+  min-height: 44px;
   display: flex;
   align-items: center;
   gap: 9px;
@@ -791,12 +791,14 @@
   min-width: 0;
   flex: 1;
 }
+.activity > :where(svg),
+.activity time {
+  flex-shrink: 0;
+}
 .activity strong,
 .activity small {
   display: block;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
 }
 .activity strong {
   font-size: 11px;
@@ -836,7 +838,7 @@
 }
 @media (max-width: 950px) {
   .activity {
-    width: 145px;
+    width: min(218px, calc(100vw - 16px));
     right: 8px;
     bottom: 8px;
   }
@@ -853,9 +855,6 @@
   }
   .stage {
     min-height: calc(var(--height) + 13px);
-  }
-  .activity {
-    height: 37px;
   }
 }
 

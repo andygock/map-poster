@@ -34,7 +34,7 @@ export function useRasterProof(
   useEffect(() => {
     const renderer = worker.current;
     if (!geometry || !renderer) return;
-    const task = startActivity("Rendering preview", theme.name);
+    const task = startActivity("Rendering preview", theme.name, -2);
     const current = ++version.current;
     renderer.onmessage = ({
       data,
@@ -42,11 +42,7 @@ export function useRasterProof(
       data: { version: number; blob: Blob };
     }) => {
       if (data.version !== current) return;
-      const layers =
-        4 +
-        Number(!!geometry.footprints) +
-        Number(!!(theme.boundary && geometry.boundaries));
-      task.finish("Preview ready", `${theme.name} · ${layers} map layers`);
+      task.finish();
       setProof({
         geometry,
         theme,
@@ -54,7 +50,7 @@ export function useRasterProof(
         url: URL.createObjectURL(data.blob),
       });
     };
-    renderer.onerror = () => task.finish("Preview ready", "Vector rendering");
+    renderer.onerror = () => task.finish();
     const timer = setTimeout(() => {
       renderer.postMessage({
         geometry: geometry === previous.current ? undefined : geometry,

@@ -144,6 +144,7 @@ async function searchIndex(key: string, signal: AbortSignal): Promise<City[]> {
 export async function searchPlaces(
   query: string,
   signal: AbortSignal,
+  reportSource?: (source: "bundled" | "memory" | "network") => void,
 ): Promise<City[]> {
   signal.throwIfAborted();
   const key = normalise(query);
@@ -154,11 +155,18 @@ export async function searchPlaces(
       key === normalise(city.city) ||
       key === normalise(`${city.city} ${city.country}`),
   );
-  if (local.length > 0) return local;
+  if (local.length > 0) {
+    reportSource?.("bundled");
+    return local;
+  }
 
   const cached = searches.get(key);
-  if (cached) return cached;
+  if (cached) {
+    reportSource?.("memory");
+    return cached;
+  }
 
+  reportSource?.("bundled");
   const indexed = await searchIndex(key, signal).catch(() => {
     signal.throwIfAborted();
     return [];
@@ -172,6 +180,7 @@ export async function searchPlaces(
   for (const layer of ["city", "district", "locality"]) {
     url.searchParams.append("layer", layer);
   }
+  reportSource?.("network");
   const response = await fetch(url, {
     signal: AbortSignal.any([signal, AbortSignal.timeout(18_000)]),
   });

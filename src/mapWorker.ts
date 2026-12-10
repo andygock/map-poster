@@ -1,4 +1,5 @@
 import type { VectorTile } from "@mapbox/vector-tile";
+import { type ReportLoadProgress, trackTiles } from "./mapProgress";
 import type {
   City,
   MapGeometry,
@@ -179,7 +180,7 @@ function addTile(
 
 async function fetchMap(
   request: MapWorkerRequest,
-  report?: (completed: number, total: number) => void,
+  report?: ReportLoadProgress,
 ): Promise<MapGeometry | null> {
   const roadsOnly = "roads" in request;
   const cacheOnly = roadsOnly && request.cacheOnly;
@@ -193,14 +194,16 @@ async function fetchMap(
       positions.push({ x, y, zoom: frame.zoom });
     }
   }
-  if (
-    cacheOnly &&
-    !(await hasCachedVectorTiles(positions).catch(() => false))
-  ) {
-    return null;
+  if (cacheOnly) {
+    report?.({ phase: "checking" });
+    if (!(await hasCachedVectorTiles(positions).catch(() => false)))
+      return null;
   }
-  // A cache-only request must stay local even if a tile is removed after the check.
-  const loadTile = cacheOnly ? readCachedVectorTile : fetchTile;
+  const track = trackTiles(
+    roadsOnly ? "road" : "map",
+    positions.length,
+    report,
+  );
 
   const output = {
     boundaries: [],
@@ -210,20 +213,23 @@ async function fetchMap(
     minorRoads: [],
     mainRoads: [],
   } satisfies Record<MapLayer, string[]>;
-  report?.(0, positions.length);
-  let completed = 0;
   for (let index = 0; index < positions.length; index += 4) {
     const batch = positions.slice(index, index + 4);
     const results = await Promise.allSettled(
-      batch.map(async (position) => {
-        addTile(output, await loadTile(position), position, frame, roadsOnly);
-        completed++;
-        report?.(completed, positions.length);
-      }),
+      batch.map((position) =>
+        track(async (source) => {
+          // A cache-only request must stay local even if a tile is removed after the check.
+          const tile = cacheOnly
+            ? await readCachedVectorTile(position, source)
+            : await fetchTile(position, undefined, source);
+          addTile(output, tile, position, frame, roadsOnly);
+        }),
+      ),
     );
     const failure = results.find((result) => result.status === "rejected");
     if (failure) throw failure.reason;
   }
+  report?.({ phase: "drawing" });
   return {
     boundaries: output.boundaries.join(""),
     footprints: output.footprints.join(""),
@@ -241,8 +247,8 @@ const context = self as unknown as {
 
 context.onmessage = async ({ data: request }) => {
   try {
-    const data = await fetchMap(request, (completed, total) => {
-      context.postMessage({ progress: { completed, total } });
+    const data = await fetchMap(request, (progress) => {
+      context.postMessage({ progress });
     });
     context.postMessage({ data });
   } catch (error) {

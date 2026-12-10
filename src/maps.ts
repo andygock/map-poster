@@ -1,3 +1,5 @@
+import type { LoadProgress, ReportLoadProgress } from "./mapProgress";
+
 export interface City {
   id: string;
   city: string;
@@ -65,7 +67,7 @@ export async function loadMap(
   city: City | string,
   signal?: AbortSignal,
   widthMetres?: number,
-  report?: (completed: number, total: number) => void,
+  report?: ReportLoadProgress,
 ): Promise<MapGeometry> {
   signal?.throwIfAborted();
   const cityId = typeof city === "string" ? city : city.id;
@@ -92,8 +94,12 @@ export async function loadMap(
   }
 
   const cached = savedMaps.get(cityId);
-  if (cached) return cached;
+  if (cached) {
+    report?.({ phase: "memory" });
+    return cached;
+  }
 
+  report?.({ phase: "bundled" });
   const response = await fetch(
     `${import.meta.env.BASE_URL}maps/${cityId}.json.gz`,
     { signal },
@@ -124,7 +130,7 @@ export async function readCompressedJson<T>(response: Response): Promise<T> {
 export type MapWorkerReply =
   | { data: MapGeometry | null }
   | { error: string }
-  | { progress: { completed: number; total: number } };
+  | { progress: LoadProgress };
 export interface RoadFrame {
   left: number;
   top: number;
@@ -146,13 +152,13 @@ async function loadLiveMap(
   city: City,
   widthMetres: number,
   signal?: AbortSignal,
-  report?: (completed: number, total: number) => void,
+  report?: ReportLoadProgress,
 ): Promise<MapGeometry> {
   signal?.throwIfAborted();
   const key = `${city.lat},${city.lon},${widthMetres}`;
   const cached = liveMaps.get(key);
   if (cached) {
-    report?.(1, 1);
+    report?.({ phase: "memory" });
     return cached;
   }
 
@@ -169,7 +175,7 @@ async function loadLiveMap(
 export async function loadDetailedRoads(
   roads: RoadFrame,
   signal: AbortSignal,
-  report?: (completed: number, total: number) => void,
+  report?: ReportLoadProgress,
 ) {
   const geometry = await loadFromWorker({ roads }, signal, report);
   if (!geometry) throw new Error("Detailed roads could not be loaded.");
@@ -180,7 +186,7 @@ export async function loadDetailedRoads(
 export async function loadCachedDetailedRoads(
   roads: RoadFrame,
   signal: AbortSignal,
-  report?: (completed: number, total: number) => void,
+  report?: ReportLoadProgress,
 ) {
   const geometry = await loadFromWorker(
     { roads, cacheOnly: true },
@@ -195,7 +201,7 @@ export async function loadCachedDetailedRoads(
 function loadFromWorker(
   request: MapWorkerRequest,
   signal?: AbortSignal,
-  report?: (completed: number, total: number) => void,
+  report?: ReportLoadProgress,
 ): Promise<MapGeometry | null> {
   signal?.throwIfAborted();
   return new Promise((resolve, reject) => {
@@ -213,7 +219,7 @@ function loadFromWorker(
 
     worker.onmessage = ({ data }: MessageEvent<MapWorkerReply>) => {
       if ("progress" in data) {
-        report?.(data.progress.completed, data.progress.total);
+        report?.(data.progress);
         return;
       }
       cleanUp();

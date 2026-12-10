@@ -67,6 +67,11 @@ export function CacheCoverageMap({
     key: string;
     caption: string;
   }>();
+  const [coverageStatus, setCoverageStatus] = useState<{
+    bounds: GeoBounds;
+    tiles: LocatedTile[];
+    caption: string;
+  }>();
 
   useEffect(() => {
     const target = canvas.current;
@@ -297,6 +302,12 @@ export function CacheCoverageMap({
     }
 
     async function paintPreviews() {
+      if (!selectedKey)
+        setCoverageStatus({
+          bounds,
+          tiles,
+          caption: "Reading tile previews from cache…",
+        });
       for (let index = 0; index < candidates.length; index += 4) {
         controller.signal.throwIfAborted();
         const previews = await Promise.allSettled(
@@ -328,8 +339,17 @@ export function CacheCoverageMap({
           rendered.set(entry, { rects, image: preview.image });
         }
         // Show early results, then repaint periodically in the original layer order.
-        if (index % 16 === 0 || index + 4 >= candidates.length)
+        const completed = Math.min(index + 4, candidates.length);
+        if (index % 16 === 0 || completed === candidates.length) {
           paintRenderedTiles();
+          if (!selectedKey) {
+            const caption =
+              completed < candidates.length
+                ? `Reading tile previews from cache · ${completed} / ${candidates.length}`
+                : `${rendered.size} / ${candidates.length} tile previews shown from cache`;
+            setCoverageStatus({ bounds, tiles, caption });
+          }
+        }
       }
     }
     const timer = setTimeout(() => {
@@ -454,13 +474,19 @@ export function CacheCoverageMap({
           />
         )}
       </div>
-      {selectedKey && (
+      {selectedKey ? (
         <p className={styles.mapCaption} role="status">
           {previewStatus?.key === selectedKey
             ? previewStatus.caption
-            : "Rendering saved tile…"}
+            : "Reading tile from cache…"}
         </p>
-      )}
+      ) : showPreviews &&
+        coverageStatus?.bounds === bounds &&
+        coverageStatus.tiles === tiles ? (
+        <p className={styles.mapCaption} role="status">
+          {coverageStatus.caption}
+        </p>
+      ) : null}
     </>
   );
 }

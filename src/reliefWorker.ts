@@ -19,7 +19,7 @@ context.onmessage = async ({ data }) => {
     const artwork = await buildRelief(
       data.options,
       controller.signal,
-      (completed, total) => context.postMessage({ id, completed, total }),
+      (progress) => context.postMessage({ id, progress }),
     );
     if (!controller.signal.aborted) context.postMessage({ id, artwork });
   } catch (error) {

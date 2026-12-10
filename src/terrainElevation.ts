@@ -1,3 +1,8 @@
+import {
+  type ReportLoadProgress,
+  type ReportTileSource,
+  trackTiles,
+} from "./mapProgress";
 import { loadCachedTile } from "./tileCache";
 import type { TilePosition } from "./tileSource";
 
@@ -50,10 +55,15 @@ function coverage(positions: TilePosition[]) {
   throw new Error("Terrain data could not cover the selected area.");
 }
 
-async function loadTile(key: string, signal: AbortSignal) {
+async function loadTile(
+  key: string,
+  signal: AbortSignal,
+  reportSource?: ReportTileSource,
+) {
   signal.throwIfAborted();
   const cached = cache.get(key);
   if (cached) {
+    reportSource?.("cache");
     cache.delete(key);
     cache.set(key, cached);
     return cached;
@@ -72,6 +82,7 @@ async function loadTile(key: string, signal: AbortSignal) {
     },
     (blob) => decodeTerrainTile(blob, signal),
     signal,
+    reportSource,
   );
   if (cache.size >= cacheSize) {
     const oldest = cache.keys().next().value;
@@ -116,6 +127,7 @@ export async function decodeTerrainTile(blob: Blob, signal: AbortSignal) {
 export async function loadTerrainElevation(
   positions: TilePosition[],
   signal?: AbortSignal,
+  report?: ReportLoadProgress,
 ): Promise<TerrainElevation> {
   signal?.throwIfAborted();
   const { x, y, columns, rows, zoom } = coverage(positions);
@@ -128,6 +140,7 @@ export async function loadTerrainElevation(
   }
 
   const tiles = new Map<string, Float32Array>();
+  const track = trackTiles("terrain", keys.length, report);
   const controller = new AbortController();
   const requestSignal = signal
     ? AbortSignal.any([signal, controller.signal])
@@ -136,7 +149,10 @@ export async function loadTerrainElevation(
     for (let index = 0; index < keys.length; index += batchSize) {
       await Promise.all(
         keys.slice(index, index + batchSize).map(async (key) => {
-          tiles.set(key, await loadTile(key, requestSignal));
+          tiles.set(
+            key,
+            await track((source) => loadTile(key, requestSignal, source)),
+          );
         }),
       );
     }

@@ -1,5 +1,6 @@
 import { VectorTile } from "@mapbox/vector-tile";
 import { PbfReader } from "pbf";
+import type { ReportTileSource } from "./mapProgress";
 import {
   hasCachedTilePayloads,
   loadCachedTile,
@@ -27,7 +28,11 @@ export function hasCachedVectorTiles(positions: TilePosition[]) {
   return hasCachedTilePayloads("vector", positions.map(tileCoordinates));
 }
 
-export async function readCachedVectorTile(position: TilePosition) {
+export async function readCachedVectorTile(
+  position: TilePosition,
+  reportSource?: ReportTileSource,
+) {
+  reportSource?.("cache");
   const payload = await readCachedTilePayload(
     `vector:${tileCoordinates(position)}`,
   );
@@ -35,7 +40,11 @@ export async function readCachedVectorTile(position: TilePosition) {
   return decodeVectorTile(payload);
 }
 
-export async function fetchTile(position: TilePosition, signal?: AbortSignal) {
+export async function fetchTile(
+  position: TilePosition,
+  signal?: AbortSignal,
+  reportSource?: ReportTileSource,
+) {
   const coordinates = tileCoordinates(position);
   return loadCachedTile(
     "vector",
@@ -50,6 +59,7 @@ export async function fetchTile(position: TilePosition, signal?: AbortSignal) {
     },
     decodeVectorTile,
     signal,
+    reportSource,
   );
 }
 

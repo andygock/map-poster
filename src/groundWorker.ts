@@ -1,3 +1,4 @@
+import type { ReportTileSource, TileSource } from "./mapProgress";
 import type { Theme } from "./palette";
 import { category, materials } from "./reliefGeometry";
 import { fetchTile, type TilePosition } from "./tileSource";
@@ -5,7 +6,10 @@ import { fetchTile, type TilePosition } from "./tileSource";
 export type GroundTileRequest =
   | { id: number; theme: Theme; position: TilePosition }
   | { id: number; abort: true };
-export type GroundTileReply = { id: number; blob?: Blob };
+export type GroundTileReply = { id: number } & (
+  | { blob?: Blob }
+  | { source: TileSource }
+);
 const requests = new Map<number, AbortController>();
 const cache = new Map<string, Blob>();
 const pixels = 1024;
@@ -14,6 +18,7 @@ async function drawTile(
   position: TilePosition,
   theme: Theme,
   signal: AbortSignal,
+  reportSource: ReportTileSource,
 ) {
   const key = [
     position.zoom,
@@ -23,8 +28,11 @@ async function drawTile(
     theme.land,
   ].join("/");
   const cached = cache.get(key);
-  if (cached) return cached;
-  const tile = await fetchTile(position, signal);
+  if (cached) {
+    reportSource("cache");
+    return cached;
+  }
+  const tile = await fetchTile(position, signal, reportSource);
   const layers = {
     parks: new Path2D(),
     water: new Path2D(),
@@ -100,7 +108,15 @@ self.onmessage = async ({ data }: MessageEvent<GroundTileRequest>) => {
   const controller = new AbortController();
   requests.set(data.id, controller);
   try {
-    const blob = await drawTile(data.position, data.theme, controller.signal);
+    const blob = await drawTile(
+      data.position,
+      data.theme,
+      controller.signal,
+      (source) => {
+        if (!controller.signal.aborted)
+          self.postMessage({ id: data.id, source } satisfies GroundTileReply);
+      },
+    );
     if (!controller.signal.aborted)
       self.postMessage({ id: data.id, blob } satisfies GroundTileReply);
   } catch {

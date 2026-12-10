@@ -70,6 +70,7 @@ export function CacheManager() {
   const [places, setPlaces] = useState<PlaceReference[]>([]);
   const [placeError, setPlaceError] = useState(false);
   const [busy, setBusy] = useState(true);
+  const [removing, setRemoving] = useState(false);
   const [loadError, setLoadError] = useState(false);
   const [notice, setNotice] = useState("");
   const [section, setSection] = useState<TileCacheSection | "all">("all");
@@ -84,6 +85,7 @@ export function CacheManager() {
 
   const refresh = useCallback(async (scope?: CacheRemoval) => {
     setBusy(true);
+    setRemoving(!!scope);
     setNotice("");
     try {
       if (scope) await clearCachedTiles(scope);
@@ -93,6 +95,7 @@ export function CacheManager() {
       setBusy(false);
       return;
     }
+    setRemoving(false);
     try {
       const records = await listCachedTiles();
       setTiles(records.sort((a, b) => b.savedAt - a.savedAt));
@@ -266,7 +269,11 @@ export function CacheManager() {
           </div>
         </div>
         <div className={styles.status} role="status">
-          {busy ? "Updating cache…" : notice}
+          {busy
+            ? removing
+              ? "Removing saved tiles…"
+              : "Reading saved tiles…"
+            : notice}
         </div>
         <section className={styles.sources} aria-label="Tile sources">
           {(["all", ...sections] as const).map((source) => {

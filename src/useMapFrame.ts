@@ -6,7 +6,7 @@ import {
   useMemo,
   useState,
 } from "react";
-import { startActivity } from "./ActivityStatus";
+import { startMapActivity } from "./ActivityStatus";
 import { type City, loadMap, type MapGeometry } from "./maps";
 import {
   homeView,
@@ -64,7 +64,7 @@ export function useMapFrame(
     setFailed(false);
     if (!enabled || !target || dragging) return;
     const ac = new AbortController();
-    const task = startActivity("Loading map", city.city);
+    const task = startMapActivity("Preparing map", city.city, "Drawing map");
     const timer = setTimeout(
       async () => {
         const centre = centreAt(target.x, target.y);
@@ -78,9 +78,9 @@ export function useMapFrame(
               : (baseWidth * Math.cos((centre.lat * Math.PI) / 180)) /
                   Math.cos(latitude) /
                   target.zoom,
-            (done, total) => task.update(`${done} / ${total} tiles`),
+            task.report,
           );
-          task.finish("Map ready", city.city);
+          task.finish("Map ready");
           if (!ac.signal.aborted)
             setLoaded({
               city,

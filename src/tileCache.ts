@@ -1,3 +1,5 @@
+import type { ReportTileSource } from "./mapProgress";
+
 export const tileCacheSections = {
   vector: "Maps and buildings",
   terrain: "Terrain elevation",
@@ -172,12 +174,14 @@ export async function loadCachedTile<T>(
   download: () => Promise<Blob>,
   decode: (blob: Blob) => Promise<T>,
   signal?: AbortSignal,
+  reportSource?: ReportTileSource,
 ) {
   signal?.throwIfAborted();
   const id = `${section}:${coordinates}`;
   const cached = await readTile(section, id).catch(() => undefined);
   signal?.throwIfAborted();
   if (cached?.blob) {
+    reportSource?.("cache");
     try {
       const decoded = await decode(cached.blob);
       signal?.throwIfAborted();
@@ -186,6 +190,7 @@ export async function loadCachedTile<T>(
       signal?.throwIfAborted();
     }
   }
+  reportSource?.("network");
   const blob = await download();
   signal?.throwIfAborted();
   const decoded = await decode(blob);

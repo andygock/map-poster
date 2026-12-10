@@ -3,8 +3,13 @@ import {
   type VectorTile,
   type VectorTileFeature,
 } from "@mapbox/vector-tile";
+import {
+  type ReportLoadProgress,
+  type ReportTileSource,
+  trackTiles,
+} from "./mapProgress";
 import type { Theme } from "./palette";
-import type { ReliefArtwork, ReliefOptions, ReliefProgress } from "./relief";
+import type { ReliefArtwork, ReliefOptions } from "./relief";
 import {
   distanceZoom,
   horizonStops,
@@ -203,17 +208,22 @@ function positionsFor(frame: Frame, includeBuildings: boolean) {
   return positions;
 }
 
-async function loadTile(position: TilePosition, signal?: AbortSignal) {
+async function loadTile(
+  position: TilePosition,
+  signal?: AbortSignal,
+  reportSource?: ReportTileSource,
+) {
   const tileCount = 2 ** position.zoom;
   const x = ((position.x % tileCount) + tileCount) % tileCount;
   const key = `${position.zoom}/${x}/${position.y}`;
   const cached = tileCache.get(key);
   if (cached) {
+    reportSource?.("cache");
     tileCache.delete(key);
     tileCache.set(key, cached);
     return cached;
   }
-  const tile = await fetchTile(position, signal);
+  const tile = await fetchTile(position, signal, reportSource);
   if (tileCache.size >= 32) {
     const oldest = tileCache.keys().next().value;
     if (oldest !== undefined) tileCache.delete(oldest);
@@ -877,7 +887,7 @@ function emptyLayers(): LayerPaths {
 export async function buildRelief(
   options: ReliefOptions,
   signal?: AbortSignal,
-  report?: ReliefProgress,
+  report?: ReportLoadProgress,
 ): Promise<ReliefArtwork> {
   signal?.throwIfAborted();
   const frame = frameFor(options);
@@ -922,7 +932,7 @@ export async function buildRelief(
   const nearTileCount = positions.length;
   if (frame.horizon > 0) positions.push(...positionsFor(farFrame, false));
   if (options.terrainScale) {
-    const elevation = await loadTerrainElevation(positions, signal);
+    const elevation = await loadTerrainElevation(positions, signal, report);
     const datum = elevation(
       frame.centreX / frame.tileCount,
       frame.centreY / frame.tileCount,
@@ -935,12 +945,13 @@ export async function buildRelief(
   const colours = materials(options.theme);
   const buildings: Building[] = [];
   const shadows: string[] = [];
-  let completed = 0;
-  report?.(completed, positions.length);
+  const track = trackTiles("building", positions.length, report);
   for (let index = 0; index < positions.length; index += 4) {
     const batch = positions.slice(index, index + 4);
     const tiles = await Promise.all(
-      batch.map((position) => loadTile(position, signal)),
+      batch.map((position) =>
+        track((source) => loadTile(position, signal, source)),
+      ),
     );
     for (const [offset, tile] of tiles.entries()) {
       // Yield between tiles so a busy worker can receive cancellation messages.
@@ -949,7 +960,6 @@ export async function buildRelief(
       const position = batch[offset];
       if (index + offset >= nearTileCount) {
         addGround(tile, position, farFrame, distanceLayers, colours.land);
-        report?.(++completed, positions.length);
         continue;
       }
       if (position.zoom === groundFrame.zoom)
@@ -964,10 +974,10 @@ export async function buildRelief(
           buildings,
           shadows,
         );
-      report?.(++completed, positions.length);
     }
   }
 
+  report?.({ phase: "drawing" });
   const ground = groundSvg(frame, layers, colours);
   const softShadow = `<use href="#relief-shadow" transform="translate(${number(frame.shadow.x * 2)} ${number(frame.shadow.y * 2)})" opacity=".065"/>`;
   const shade = shadows.length
