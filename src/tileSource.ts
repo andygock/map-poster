@@ -1,6 +1,10 @@
 import { VectorTile } from "@mapbox/vector-tile";
 import { PbfReader } from "pbf";
-import { loadCachedTile } from "./tileCache";
+import {
+  hasCachedTilePayloads,
+  loadCachedTile,
+  readCachedTilePayload,
+} from "./tileCache";
 
 interface Point {
   x: number;
@@ -13,13 +17,26 @@ export interface TilePosition extends Point {
 
 const tileEndpoint = "https://tiles.openfreemap.org/planet/latest";
 
-export async function fetchTile(
-  { zoom, x, y }: TilePosition,
-  signal?: AbortSignal,
-) {
+function tileCoordinates({ zoom, x, y }: TilePosition) {
   const size = 2 ** zoom;
   const wrappedX = ((x % size) + size) % size;
-  const coordinates = `${zoom}/${wrappedX}/${y}`;
+  return `${zoom}/${wrappedX}/${y}`;
+}
+
+export function hasCachedVectorTiles(positions: TilePosition[]) {
+  return hasCachedTilePayloads("vector", positions.map(tileCoordinates));
+}
+
+export async function readCachedVectorTile(position: TilePosition) {
+  const payload = await readCachedTilePayload(
+    `vector:${tileCoordinates(position)}`,
+  );
+  if (!payload) throw new Error("A cached road tile is no longer available.");
+  return decodeVectorTile(payload);
+}
+
+export async function fetchTile(position: TilePosition, signal?: AbortSignal) {
+  const coordinates = tileCoordinates(position);
   return loadCachedTile(
     "vector",
     coordinates,

@@ -78,6 +78,20 @@ export async function readCachedTilePayload(id: string) {
   );
 }
 
+export async function hasCachedTilePayloads(
+  section: TileCacheSection,
+  coordinates: string[],
+) {
+  const db = await openCache();
+  const payloads = db.transaction("payloads").objectStore("payloads");
+  const keys = await Promise.all(
+    [...new Set(coordinates)].map((address) =>
+      resultOf(payloads.getKey(`${section}:${address}`)),
+    ),
+  );
+  return keys.every((key) => key !== undefined);
+}
+
 export async function clearCachedTiles(removal: CacheRemoval) {
   const db = await openCache();
   const transaction = db.transaction(

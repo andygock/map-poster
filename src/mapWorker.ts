@@ -6,7 +6,14 @@ import type {
   MapWorkerRequest,
   RoadFrame,
 } from "./maps";
-import { clipLine, clipRing, fetchTile, type TilePosition } from "./tileSource";
+import {
+  clipLine,
+  clipRing,
+  fetchTile,
+  hasCachedVectorTiles,
+  readCachedVectorTile,
+  type TilePosition,
+} from "./tileSource";
 
 type MapLayer = keyof MapGeometry;
 
@@ -173,8 +180,9 @@ function addTile(
 async function fetchMap(
   request: MapWorkerRequest,
   report?: (completed: number, total: number) => void,
-): Promise<MapGeometry> {
+): Promise<MapGeometry | null> {
   const roadsOnly = "roads" in request;
+  const cacheOnly = roadsOnly && request.cacheOnly;
   const frame = roadsOnly
     ? detailedFrame(request.roads)
     : frameFor(request.city, request.widthMetres);
@@ -185,6 +193,14 @@ async function fetchMap(
       positions.push({ x, y, zoom: frame.zoom });
     }
   }
+  if (
+    cacheOnly &&
+    !(await hasCachedVectorTiles(positions).catch(() => false))
+  ) {
+    return null;
+  }
+  // A cache-only request must stay local even if a tile is removed after the check.
+  const loadTile = cacheOnly ? readCachedVectorTile : fetchTile;
 
   const output = {
     boundaries: [],
@@ -200,7 +216,7 @@ async function fetchMap(
     const batch = positions.slice(index, index + 4);
     const results = await Promise.allSettled(
       batch.map(async (position) => {
-        addTile(output, await fetchTile(position), position, frame, roadsOnly);
+        addTile(output, await loadTile(position), position, frame, roadsOnly);
         completed++;
         report?.(completed, positions.length);
       }),

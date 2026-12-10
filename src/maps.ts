@@ -122,7 +122,7 @@ export async function readCompressedJson<T>(response: Response): Promise<T> {
 }
 
 export type MapWorkerReply =
-  | { data: MapGeometry }
+  | { data: MapGeometry | null }
   | { error: string }
   | { progress: { completed: number; total: number } };
 export interface RoadFrame {
@@ -138,7 +138,7 @@ export interface RoadFrame {
 
 export type MapWorkerRequest =
   | { city: City; widthMetres: number }
-  | { roads: RoadFrame };
+  | { roads: RoadFrame; cacheOnly?: boolean };
 
 const liveMaps = new Map<string, MapGeometry>();
 
@@ -157,6 +157,7 @@ async function loadLiveMap(
   }
 
   const data = await loadFromWorker({ city, widthMetres }, signal, report);
+  if (!data) throw new Error("The map could not be loaded.");
   if (liveMaps.size >= 6) {
     const oldest = liveMaps.keys().next().value;
     if (oldest !== undefined) liveMaps.delete(oldest);
@@ -170,11 +171,24 @@ export async function loadDetailedRoads(
   signal: AbortSignal,
   report?: (completed: number, total: number) => void,
 ) {
-  const { minorRoads, mainRoads } = await loadFromWorker(
-    { roads },
+  const geometry = await loadFromWorker({ roads }, signal, report);
+  if (!geometry) throw new Error("Detailed roads could not be loaded.");
+  const { minorRoads, mainRoads } = geometry;
+  return { minorRoads, mainRoads };
+}
+
+export async function loadCachedDetailedRoads(
+  roads: RoadFrame,
+  signal: AbortSignal,
+  report?: (completed: number, total: number) => void,
+) {
+  const geometry = await loadFromWorker(
+    { roads, cacheOnly: true },
     signal,
     report,
   );
+  if (!geometry) return null;
+  const { minorRoads, mainRoads } = geometry;
   return { minorRoads, mainRoads };
 }
 
@@ -182,7 +196,7 @@ function loadFromWorker(
   request: MapWorkerRequest,
   signal?: AbortSignal,
   report?: (completed: number, total: number) => void,
-): Promise<MapGeometry> {
+): Promise<MapGeometry | null> {
   signal?.throwIfAborted();
   return new Promise((resolve, reject) => {
     const worker = new Worker(new URL("./mapWorker.ts", import.meta.url), {

@@ -33,7 +33,12 @@ import { centreCartouche } from "./cartouchePosition";
 import { assetDataUrl } from "./exportAsset";
 import { isHistoricTheme } from "./historicStyles";
 import { MapGestures } from "./MapGestures";
-import { loadDetailedRoads, mapWidthMetres } from "./maps";
+import {
+  loadCachedDetailedRoads,
+  loadDetailedRoads,
+  mapWidthMetres,
+  type RoadFrame,
+} from "./maps";
 import {
   groundCircumference,
   homeView,
@@ -110,6 +115,7 @@ export default function App() {
     [exportError, setExportError] = useState(false);
   const [fetchingRoads, setFetchingRoads] = useState(false);
   const roadRequest = useRef<AbortController>(null);
+  const [checkedRoadFrame, setCheckedRoadFrame] = useState<RoadFrame>();
   const [roadDetail, setRoadDetail] = useState<{
     key: string;
     roads: Awaited<ReturnType<typeof loadDetailedRoads>>;
@@ -160,9 +166,11 @@ export default function App() {
     inkScale,
   );
   const aspect = box.width / box.height;
-  const flatViewport = angled
-    ? undefined
-    : printRoadFrame(city, view, frame.mapRect, aspect);
+  const flatViewport = useMemo(
+    () =>
+      angled ? undefined : printRoadFrame(city, view, frame.mapRect, aspect),
+    [angled, city, view, frame.mapRect, aspect],
+  );
   const groundWidth = flatViewport
     ? (flatViewport.right - flatViewport.left) *
       groundCircumference(frame.centre.lat)
@@ -184,6 +192,29 @@ export default function App() {
   // biome-ignore lint/correctness/useExhaustiveDependencies: changing the print area invalidates an in-flight road request.
   useEffect(() => () => roadRequest.current?.abort(), [roadKey]);
   const detailedRoads = roadDetail?.key === roadKey ? roadDetail.roads : null;
+  const roadCachePending =
+    !!roadFrame && checkedRoadFrame !== roadFrame && !detailedRoads;
+  useEffect(() => {
+    if (!roadFrame || !frame.ready || dragging || detailedRoads) return;
+    const request = new AbortController();
+    let task: ReturnType<typeof startActivity> | undefined;
+    void loadCachedDetailedRoads(roadFrame, request.signal, (done, total) => {
+      task ??= startActivity("Rendering saved high detail", city.city);
+      task.update(`Road tiles ${done} / ${total}`);
+    })
+      .catch(() => null)
+      .then((roads) => {
+        if (request.signal.aborted) return;
+        if (roads) setRoadDetail({ key: roadKey, roads });
+        setCheckedRoadFrame(roadFrame);
+        task?.finish(roads ? "High detail ready" : undefined, city.city);
+      });
+    return () => {
+      request.abort();
+      task?.finish();
+    };
+  }, [roadFrame, roadKey, frame.ready, dragging, detailedRoads, city.city]);
+
   const pngDpi = !angled && (detailedRoads || highResolution) ? 600 : 300;
   const pngWidth = Math.round((size.w / 25.4) * pngDpi);
   const pngHeight = Math.round((size.h / 25.4) * pngDpi);
@@ -252,6 +283,7 @@ export default function App() {
   async function fetchHighDetail() {
     if (
       !roadFrame ||
+      roadCachePending ||
       detailedRoads ||
       !ready ||
       dragging ||
@@ -268,21 +300,26 @@ export default function App() {
         request.signal,
         (done, total) => task.update(`Road tiles ${done} / ${total}`),
       );
-      setRoadDetail({ key: roadKey, roads });
-      task.finish("High detail ready", city.city);
+      if (request.signal.aborted) task.finish();
+      else {
+        setRoadDetail({ key: roadKey, roads });
+        task.finish("High detail ready", city.city);
+      }
     } catch {
       if (request.signal.aborted) task.finish();
       else
         task.finish("High detail unavailable", "Retry to fetch detailed roads");
     } finally {
-      roadRequest.current = null;
-      setFetchingRoads(false);
+      if (roadRequest.current === request) {
+        roadRequest.current = null;
+        setFetchingRoads(false);
+      }
     }
   }
 
   async function download() {
     const original = svgRef.current;
-    if (!original || !ready || exporting) return;
+    if (!original || !ready || roadCachePending || exporting) return;
     setExporting(true);
     setExportError(false);
     const task = startActivity(
@@ -416,6 +453,7 @@ export default function App() {
         </section>
         <div className={styles.headerActions}>
           {roadFrame &&
+            !roadCachePending &&
             (detailedRoads ? (
               <span className={styles.detailReady}>
                 <Check size={14} /> High detail ready
@@ -453,7 +491,7 @@ export default function App() {
             type="button"
             className={styles.export}
             aria-label="Export poster"
-            disabled={!ready}
+            disabled={!ready || roadCachePending}
             onClick={() => {
               setExportError(false);
               dialog.current?.showModal();
@@ -993,7 +1031,7 @@ export default function App() {
         <button
           type="button"
           className={styles.export}
-          disabled={exporting || !ready}
+          disabled={exporting || !ready || roadCachePending}
           onClick={download}
         >
           <ArrowDownToLine size={16} />

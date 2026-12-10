@@ -127,9 +127,13 @@ export function useMapFrame(
     height = width * 0.8;
   const x = 500 + (view.x - (frame?.x ?? 0)) / scale - width / 2,
     y = 400 + (view.y - (frame?.y ?? 0)) / scale - height / 2;
+  const mapRect = useMemo(
+    () => ({ x, y, width, height }),
+    [x, y, width, height],
+  );
   return {
     geometryWidth: width,
-    mapRect: { x, y, width, height },
+    mapRect,
     viewBox: `${x} ${y} ${width} ${height}`,
     centre: { ...city, ...centreAt(view.x, view.y) },
     zoom: view.zoom,
