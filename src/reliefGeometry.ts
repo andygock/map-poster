@@ -57,7 +57,6 @@ function frameFor({
   aspect,
   bearing,
   pitch,
-  draft,
 }: ReliefOptions) {
   if (
     ![lat, lon, widthMetres, aspect, bearing, pitch].every(Number.isFinite) ||
@@ -91,7 +90,6 @@ function frameFor({
     shadow,
     bearing,
     pitch,
-    draft,
   };
 }
 
@@ -309,7 +307,8 @@ function addGround(
     const layer = tile.layers[name];
     if (!layer) continue;
     const ground = groundFor(position, layer.extent, frame);
-    const margin = 15;
+    // Keep nearby ground from loaded tiles for the oversized navigation preview.
+    const margin = Math.max(width, frame.height) / 2;
     for (let index = 0; index < layer.length; index++) {
       const feature = layer.feature(index);
       const group = category(name, feature);
@@ -586,7 +585,7 @@ function addBuildings(
       );
     const castsShadow = (bounds: Bounds) =>
       !colours.constructionLine &&
-      Math.hypot(dx, dy) >= (frame.draft ? 2 : 0.85) &&
+      Math.hypot(dx, dy) >= 0.85 &&
       intersects(
         {
           left: bounds.left + Math.min(0, dx),
@@ -637,7 +636,7 @@ function addBuildings(
                 top,
                 base,
                 colours,
-                !frame.draft && frame.unitsPerMetre >= 0.55,
+                frame.unitsPerMetre >= 0.55,
                 frame.view,
               ),
           raised: top > base,
@@ -665,7 +664,7 @@ function draftingGrid(frame: Frame, line: string) {
       (i) => `M${number(i * step)} 0v${major}M0 ${number(i * step)}h${major}`,
     )
     .join("");
-  return `<defs><pattern id="cyanotype-grid" patternUnits="userSpaceOnUse" width="${major}" height="${major}" patternTransform="matrix(${east} ${-south * ground} ${south} ${east * ground} ${tx} ${ty})"><g fill="none" stroke="${line}"><path d="${minorLines}" stroke-width=".5" opacity=".18"/><path d="M0 ${major}V0H${major}" stroke-width="1.6" opacity=".28"/></g></pattern></defs><rect width="${width}" height="${frame.height}" fill="url(#cyanotype-grid)"/>`;
+  return `<defs><pattern id="cyanotype-grid" patternUnits="userSpaceOnUse" width="${major}" height="${major}" patternTransform="matrix(${east} ${-south * ground} ${south} ${east * ground} ${tx} ${ty})"><g fill="none" stroke="${line}"><path d="${minorLines}" stroke-width=".5" opacity=".18"/><path d="M0 ${major}V0H${major}" stroke-width="1.6" opacity=".28"/></g></pattern></defs><rect x="${-width / 2}" y="${-frame.height / 2}" width="${width * 2}" height="${frame.height * 2}" fill="url(#cyanotype-grid)"/>`;
 }
 
 export async function buildRelief(
@@ -709,9 +708,7 @@ export async function buildRelief(
     ? draftingGrid(frame, colours.constructionLine)
     : "";
   const ground = `<rect width="${width}" height="${frame.height}" fill="${colours.land}"/>${grid}<path d="${layers.parks.join("")}" fill="${colours.parks}"/><path d="${layers.water.join("")}" fill="${colours.water}"/><g fill="none" stroke-linecap="round" stroke-linejoin="round" transform="scale(1 ${frame.view.ground})"><path d="${layers.lanes.join("")}" stroke="${colours.lanes}" stroke-width="${number(roadWidth * 0.47)}"/><path d="${layers.streets.join("")}" stroke="${colours.streets}" stroke-width="${number(roadWidth * 0.73)}"/><path d="${layers.arteries.join("")}" stroke="${colours.arteries}" stroke-width="${number(roadWidth)}"/></g>`;
-  const softShadow = frame.draft
-    ? ""
-    : `<use href="#relief-shadow" transform="translate(${number(frame.shadow.x * 2)} ${number(frame.shadow.y * 2)})" opacity=".065"/>`;
+  const softShadow = `<use href="#relief-shadow" transform="translate(${number(frame.shadow.x * 2)} ${number(frame.shadow.y * 2)})" opacity=".065"/>`;
   const shade = shadows.length
     ? `<defs><path id="relief-shadow" d="${shadows.join("")}" fill="${colours.shadow}"/></defs><use href="#relief-shadow" opacity=".18"/>${softShadow}`
     : "";
@@ -720,5 +717,10 @@ export async function buildRelief(
     .map((building) => building.svg)
     .join("");
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${frame.height}">${ground}${shade}${blocks}</svg>`;
-  return { svg, count: buildings.filter(({ raised }) => raised).length };
+  const groundSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${-width / 2} ${-frame.height / 2} ${2 * width} ${2 * frame.height}">${ground}</svg>`;
+  return {
+    svg,
+    groundSvg,
+    count: buildings.filter(({ raised }) => raised).length,
+  };
 }

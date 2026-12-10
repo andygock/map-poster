@@ -64,9 +64,23 @@ export function MapGestures({
         top: `${(box.y / height) * 100}%`,
         height: `${(box.height / height) * 100}%`,
       }}
+      onContextMenu={(e) => {
+        if (angled) e.preventDefault();
+      }}
+      onAuxClick={(e) => {
+        if (angled && e.button === 1) e.preventDefault();
+      }}
       onPointerDown={(e) => {
-        if (e.button !== 0 || pointer.current) return;
-        rotate.current = orbiting && !e.shiftKey;
+        if (
+          pointer.current ||
+          (e.button !== 0 && !(angled && (e.button === 1 || e.button === 2)))
+        )
+          return;
+        if (e.button !== 0) e.preventDefault();
+        rotate.current =
+          angled &&
+          (e.button === 2 ||
+            (e.button === 1 ? e.shiftKey : orbiting && !e.shiftKey));
         e.currentTarget.setPointerCapture(e.pointerId);
         pointer.current = { id: e.pointerId, x: e.clientX, y: e.clientY };
         setDragging(true);

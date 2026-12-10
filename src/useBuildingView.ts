@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { startActivity } from "./ActivityStatus";
 import type { City } from "./maps";
 import type { Theme } from "./palette";
@@ -18,7 +18,7 @@ type Proof = {
   url: string;
   svg: string;
   count: number;
-  draft: boolean;
+  groundUrl: string;
 };
 const radians = Math.PI / 180;
 
@@ -72,67 +72,26 @@ export function useBuildingView(
         width,
         aspect,
         theme.name,
+        theme.land,
         camera.bearing,
         camera.pitch,
       ].join("/"),
     }),
     [id, lat, lon, width, aspect, theme, city, camera],
   );
-  const latest = useRef(scene);
-  useEffect(() => {
-    latest.current = scene;
-  }, [scene]);
   const [proof, setProof] = useState<Proof | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
-  const finalKey = proof && !proof.draft ? proof.scene.key : null;
-
-  // At most one draft is built at a time. Intermediate pointer events coalesce while
-  // it runs, and releasing the pointer cancels it in favour of the exact print view.
-  useEffect(() => {
-    if (!enabled || !dragging) return;
-    const controller = new AbortController(),
-      job = startActivity("Adjusting camera", "Interactive proof");
-    let last = "",
-      timer: ReturnType<typeof setTimeout>;
-    async function draw() {
-      const target = latest.current;
-      if (target.key !== last) {
-        last = target.key;
-        try {
-          const result = await renderRelief(
-            { ...target, draft: true },
-            controller.signal,
-          );
-          if (controller.signal.aborted) return;
-          setProof({
-            scene: target,
-            ...result,
-            url: URL.createObjectURL(
-              new Blob([result.svg], { type: "image/svg+xml" }),
-            ),
-            draft: true,
-          });
-        } catch {
-          if (controller.signal.aborted) return;
-        }
-      }
-      if (!controller.signal.aborted) timer = setTimeout(draw, 100);
-    }
-    timer = setTimeout(draw, 90);
-    return () => {
-      clearTimeout(timer);
-      controller.abort();
-      job.finish();
-    };
-  }, [enabled, dragging]);
+  const finalKey = proof?.scene.key;
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: retrying deliberately repeats the same request.
   useEffect(() => {
     if (!enabled || dragging || finalKey === scene.key) return;
-    const controller = new AbortController(),
-      job = startActivity("Drawing buildings", scene.city);
+    const controller = new AbortController();
+    let activity: ReturnType<typeof startActivity> | undefined;
     const timer = setTimeout(async () => {
+      const job = startActivity("Drawing buildings", scene.city);
+      activity = job;
       try {
         const result = await renderRelief(
           scene,
@@ -140,10 +99,15 @@ export function useBuildingView(
           (done, total) => job.update(`${done} / ${total} tiles`),
         );
         if (controller.signal.aborted) return;
-        const url = URL.createObjectURL(
-          new Blob([result.svg], { type: "image/svg+xml" }),
-        );
-        setProof({ scene, ...result, url, draft: false });
+        const imageUrl = (svg: string) =>
+          URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
+        setProof({
+          scene,
+          svg: result.svg,
+          count: result.count,
+          url: imageUrl(result.svg),
+          groundUrl: imageUrl(result.groundSvg),
+        });
         setFailure(null);
         job.finish(
           result.count ? "Building view ready" : "No 3D coverage",
@@ -161,19 +125,24 @@ export function useBuildingView(
     return () => {
       clearTimeout(timer);
       controller.abort();
-      job.finish();
+      activity?.finish();
     };
   }, [enabled, dragging, finalKey, scene, attempt]);
   useEffect(
     () => () => {
-      if (proof) URL.revokeObjectURL(proof.url);
+      if (proof) {
+        URL.revokeObjectURL(proof.url);
+        URL.revokeObjectURL(proof.groundUrl);
+      }
     },
     [proof],
   );
   const active = enabled && proof?.scene.cityId === id ? proof : null;
+  const moving = dragging || finalKey !== scene.key;
   const image = active
     ? {
-        url: active.url,
+        url: moving ? active.groundUrl : active.url,
+        overscan: moving,
         height: 1000 / active.scene.aspect,
         transform: proofTransform(active.scene, scene),
       }

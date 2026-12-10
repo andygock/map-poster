@@ -30,7 +30,7 @@ export function CameraControls({
         </button>
       </div>
       <fieldset className={styles.choice}>
-        <legend>Drag behaviour</legend>
+        <legend>Left drag or touch</legend>
         <button
           type="button"
           aria-pressed={orbiting}
@@ -48,6 +48,10 @@ export function CameraControls({
           Pan
         </button>
       </fieldset>
+      <p className={styles.cameraHint}>
+        Middle-drag to pan. Right-drag or Shift + middle-drag to orbit and tilt.
+        Scroll to zoom.
+      </p>
       {(["bearing", "pitch"] as const).map((key) => (
         <label key={key} className={styles.angle}>
           <span>{key === "bearing" ? "Rotation" : "Tilt"}</span>

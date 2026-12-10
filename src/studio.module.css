@@ -766,6 +766,12 @@
   color: #161616;
   box-shadow: 0 0 0 1px #d3d3d3;
 }
+.cameraHint {
+  margin: 8px 0;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
 .cameraHead {
   display: flex;
   justify-content: space-between;

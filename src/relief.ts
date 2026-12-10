@@ -14,11 +14,11 @@ export interface ReliefOptions {
   theme: Theme;
   bearing: number;
   pitch: number;
-  draft?: boolean;
 }
 
 export interface ReliefArtwork {
   svg: string;
+  groundSvg: string;
   count: number;
 }
 

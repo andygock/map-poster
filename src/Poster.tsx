@@ -48,7 +48,12 @@ function Streets({
   );
 }
 
-export type ReliefImage = { url: string; transform: string; height: number };
+export type ReliefImage = {
+  url: string;
+  overscan: boolean;
+  transform: string;
+  height: number;
+};
 type Props = {
   template: Template;
   box: MapBox;
@@ -164,8 +169,10 @@ export function Poster({
                 <image
                   data-relief-image=""
                   href={relief.url}
-                  width="1000"
-                  height={relief.height}
+                  x={relief.overscan ? -500 : 0}
+                  y={relief.overscan ? -relief.height / 2 : 0}
+                  width={relief.overscan ? 2000 : 1000}
+                  height={relief.height * (relief.overscan ? 2 : 1)}
                 />
               </g>
             </svg>
