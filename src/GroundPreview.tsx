@@ -3,7 +3,7 @@ import { startActivity } from "./ActivityStatus";
 import type { GroundTileReply, GroundTileRequest } from "./groundWorker";
 import type { TileSource } from "./mapProgress";
 import type { City } from "./maps";
-import type { Theme } from "./palette";
+import { isTwoColourTheme, type Theme } from "./palette";
 import {
   distanceZoom,
   horizonStops,
@@ -233,7 +233,7 @@ export function GroundPreview({
         </>
       )}
       {strip(horizon, height, originY, ground, zoom)}
-      {horizon > 0 && (
+      {horizon > 0 && !isTwoColourTheme(theme) && (
         <>
           <defs>
             <linearGradient id="preview-atmosphere" x2="0" y2="1">

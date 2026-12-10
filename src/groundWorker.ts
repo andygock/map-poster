@@ -70,10 +70,6 @@ async function drawTile(
   const colours = materials(theme);
   ctx.fillStyle = colours.land;
   ctx.fillRect(0, 0, pixels, pixels);
-  for (const group of ["parks", "water"] as const) {
-    ctx.fillStyle = colours[group];
-    ctx.fill(layers[group]);
-  }
   const latitude = Math.atan(
     Math.sinh(Math.PI * (1 - (2 * (position.y + 0.5)) / 2 ** position.zoom)),
   );
@@ -81,6 +77,15 @@ async function drawTile(
     (pixels * 6 * 2 ** position.zoom) / (40_075_016.686 * Math.cos(latitude));
   ctx.lineJoin = "round";
   ctx.lineCap = "round";
+  ctx.fillStyle = colours.parks;
+  ctx.fill(layers.parks);
+  if (colours.twoColour) {
+    ctx.strokeStyle = colours.edge;
+    ctx.lineWidth = road;
+    ctx.stroke(layers.water);
+  }
+  ctx.fillStyle = colours.water;
+  ctx.fill(layers.water);
   for (const [group, weight] of [
     ["lanes", 0.47],
     ["streets", 0.73],

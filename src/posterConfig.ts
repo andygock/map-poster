@@ -51,7 +51,7 @@ export const maximumTitleLength = 50;
 const defaultTemplate = "Cityline";
 export const defaultPoster: PosterConfig = {
   city: cities[0],
-  theme: 0,
+  theme: themes.findIndex(({ name }) => name === "Carbon"),
   format: 0,
   template: defaultTemplate,
   cartouchePosition: centreCartouche,
@@ -116,6 +116,7 @@ export function readPosterConfig(params: URLSearchParams): PosterConfig {
     legacyLayout === "Gallery" ? "Cityline" : restoreLayout(legacyLayout);
   const template =
     templates.find((entry) => entry === layout) ?? defaultPoster.template;
+  const theme = themes.findIndex((entry) => entry.name === params.get("theme"));
   const { originY, unit } = mapProjection(city);
   const y = readNumber(
     params,
@@ -129,10 +130,7 @@ export function readPosterConfig(params: URLSearchParams): PosterConfig {
       x: readNumber(params, "plaqueX", 0, 1) ?? centreCartouche.x,
       y: readNumber(params, "plaqueY", 0, 1) ?? centreCartouche.y,
     },
-    theme: Math.max(
-      0,
-      themes.findIndex((entry) => entry.name === params.get("theme")),
-    ),
+    theme: theme === -1 ? defaultPoster.theme : theme,
     format: Math.max(
       0,
       formats.findIndex((entry) => entry.name === params.get("format")),

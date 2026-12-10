@@ -21,6 +21,7 @@ export function streetInk(theme: Theme, scale: number) {
     main: mainRoadWidth * scale * (estuary ? 1.9 : 1),
     boundary: 1.55 * scale,
     boundaryDash: [7 * scale, 4 * scale],
+    shoreline: 1.8 * scale,
   };
 }
 

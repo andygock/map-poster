@@ -6,11 +6,13 @@ export function FadedMapFinish({
   box,
   height,
   showMapBorder,
+  hardEdge = false,
   theme,
 }: {
   box: MapBox;
   height: number;
   showMapBorder: boolean;
+  hardEdge?: boolean;
   theme: Pick<Theme, "ink" | "paper">;
 }) {
   const fade = useId();
@@ -24,22 +26,26 @@ export function FadedMapFinish({
   // Extend the rules around the caption while fading only the foot of the map.
   return (
     <g>
-      <defs>
-        <linearGradient id={fade} x2="0" y2="1">
-          <stop offset="0" stopColor={theme.paper} stopOpacity="0" />
-          <stop offset="0.38" stopColor={theme.paper} stopOpacity="0.16" />
-          <stop offset="0.7" stopColor={theme.paper} stopOpacity="0.72" />
-          <stop offset={paperOffset} stopColor={theme.paper} />
-        </linearGradient>
-      </defs>
-      <rect
-        data-pdf-fade={fade}
-        x={x}
-        y={y + 0.74 * box.height}
-        width={width}
-        height={fadeHeight + overlap}
-        fill={`url(#${fade})`}
-      />
+      {!hardEdge && (
+        <>
+          <defs>
+            <linearGradient id={fade} x2="0" y2="1">
+              <stop offset="0" stopColor={theme.paper} stopOpacity="0" />
+              <stop offset="0.38" stopColor={theme.paper} stopOpacity="0.16" />
+              <stop offset="0.7" stopColor={theme.paper} stopOpacity="0.72" />
+              <stop offset={paperOffset} stopColor={theme.paper} />
+            </linearGradient>
+          </defs>
+          <rect
+            data-pdf-fade={fade}
+            x={x}
+            y={y + 0.74 * box.height}
+            width={width}
+            height={fadeHeight + overlap}
+            fill={`url(#${fade})`}
+          />
+        </>
+      )}
       {showMapBorder && (
         <g fill="none" stroke={theme.ink}>
           <rect

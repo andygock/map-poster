@@ -8,7 +8,7 @@ import {
   type ReportTileSource,
   trackTiles,
 } from "./mapProgress";
-import type { Theme } from "./palette";
+import { isTwoColourTheme, type Theme } from "./palette";
 import type { ReliefArtwork, ReliefOptions } from "./relief";
 import {
   distanceZoom,
@@ -343,28 +343,34 @@ function mix(a: string, b: string, weight: number) {
 
 export function materials(theme: Theme) {
   const figureGround = theme.name === "Figure Ground";
-  const roof = figureGround
-    ? theme.ink
-    : (theme.footprint ?? mix(theme.paper, theme.land, 0.18));
+  const twoColour = isTwoColourTheme(theme);
+  const roof = twoColour
+    ? theme.paper
+    : figureGround
+      ? theme.ink
+      : (theme.footprint ?? mix(theme.paper, theme.land, 0.18));
   const litWall = mix(roof, theme.ink, 0.32);
   const darkWall = mix(roof, theme.ink, 0.62);
   return {
     land: figureGround ? theme.paper : theme.land,
+    twoColour,
     sketch: theme.name === "Antique sketch",
     finish: theme.finish,
     roofLine: theme.wireInk ?? theme.ink,
     water: theme.water,
     parks: theme.parks,
-    lanes: mix(theme.minor, theme.paper, 0.47),
-    streets: mix(theme.main, theme.paper, 0.68),
-    arteries: mix(theme.main, theme.paper, 0.54),
+    lanes: twoColour ? theme.minor : mix(theme.minor, theme.paper, 0.47),
+    streets: twoColour ? theme.main : mix(theme.main, theme.paper, 0.68),
+    arteries: twoColour ? theme.main : mix(theme.main, theme.paper, 0.54),
     roof,
-    edge: mix(roof, theme.ink, 0.39),
-    footprint: mix(theme.land, theme.ink, 0.19),
-    shadow: mix(theme.ink, "#121621", 0.48),
-    walls: Array.from({ length: 12 }, (_, index) =>
-      mix(darkWall, litWall, index / 11),
-    ),
+    edge: twoColour ? theme.ink : mix(roof, theme.ink, 0.39),
+    footprint: twoColour ? theme.ink : mix(theme.land, theme.ink, 0.19),
+    shadow: twoColour ? theme.ink : mix(theme.ink, "#121621", 0.48),
+    walls: twoColour
+      ? [theme.ink]
+      : Array.from({ length: 12 }, (_, index) =>
+          mix(darkWall, litWall, index / 11),
+        ),
   };
 }
 
@@ -406,14 +412,15 @@ function addGround(
   position: TilePosition,
   frame: Frame,
   layers: LayerPaths,
-  colour: string,
+  colours: Materials,
 ) {
   const divisions = Math.max(
     8,
     Math.min(64, Math.ceil((frame.metresPerTile * frame.unitsPerMetre) / 18)),
   );
   const rise = frame.unitsPerMetre * frame.view.rise;
-  if (frame.terrain) {
+  // Two-colour terrain still displaces roads and buildings without a shaded mesh.
+  if (frame.terrain && !colours.twoColour) {
     const project = groundFor(position, 1, frame);
     const patches = terrainSurface(
       position,
@@ -429,7 +436,7 @@ function addGround(
         };
       },
       frame.metresPerTile,
-      colour,
+      colours.land,
       { width, top: frame.horizon, bottom: frame.height },
     );
     layers.terrain.push(...patches);
@@ -699,8 +706,6 @@ function roofSeams(d: string, colours: Materials) {
   switch (colours.finish) {
     case "overprint":
       return `${line} transform="translate(.8 .6)" stroke="${colours.water}" stroke-width=".9"/>${line} stroke="${colours.roofLine}" stroke-width=".75"/>`;
-    case "stitch":
-      return `${line} stroke="${colours.roofLine}" stroke-width=".7" stroke-dasharray="2 .95"/>`;
     case "cut":
       return `${line} stroke="${colours.roofLine}" stroke-width=".8"/>`;
     default:
@@ -714,9 +719,7 @@ function constructionSvg(
   extent: number,
   top: number,
   base: number,
-  line: string,
-  roofLine: string,
-  sketch: boolean,
+  { roofLine, sketch, twoColour }: Materials,
 ) {
   let roofs = "";
   let bases = "";
@@ -738,12 +741,12 @@ function constructionSvg(
     }
   }
   const frame = raised
-    ? `<path d="${bases}" stroke-dasharray="2.4 1.6" opacity=".65"/><path d="${uprights}"/>`
+    ? `<path d="${bases}" stroke-dasharray="2.4 1.6" opacity="${twoColour ? 1 : 0.65}"/><path d="${uprights}"/>`
     : "";
   const roofInk = sketch
     ? `fill="${roofLine}" stroke="none"`
     : `stroke="${roofLine}" stroke-width=".75" stroke-linecap="round"`;
-  return `<g fill="none" stroke="${line}" stroke-width=".48">${frame}<path d="${roofs}" ${roofInk}/></g>`;
+  return `<g fill="none" stroke="${roofLine}" stroke-width=".48">${frame}<path d="${roofs}" ${roofInk}/></g>`;
 }
 
 function addBuildings(
@@ -780,6 +783,7 @@ function addBuildings(
       );
     const castsShadow = (bounds: Bounds) =>
       !wireframe &&
+      !colours.twoColour &&
       Math.hypot(dx, dy) >= 0.85 &&
       intersects(
         {
@@ -841,9 +845,7 @@ function addBuildings(
                 layer.extent,
                 top,
                 base,
-                colours.roofLine,
-                colours.roofLine,
-                colours.sketch,
+                colours,
               )
             : buildingSvg(
                 rings,
@@ -851,7 +853,7 @@ function addBuildings(
                 top,
                 base,
                 colours,
-                frame.unitsPerMetre >= 0.55,
+                colours.twoColour || frame.unitsPerMetre >= 0.55,
                 frame.view,
               ),
           raised: top > base,
@@ -870,7 +872,13 @@ function groundSvg(frame: Frame, layers: LayerPaths, colours: Materials) {
         `<path d="${p.d}" fill="${p.colour}" stroke="${p.colour}" stroke-width=".26"/>`,
     )
     .join("");
-  return `<rect width="${width}" height="${frame.height}" fill="${colours.land}"/>${mesh}<path d="${layers.parks.join("")}" fill="${colours.parks}"/><path d="${layers.water.join("")}" fill="${colours.water}"/><g fill="none" stroke-linecap="round" stroke-linejoin="round" transform="scale(1 ${frame.view.ground})"><path d="${layers.lanes.join("")}" stroke="${colours.lanes}" stroke-width="${number(roadWidth * 0.47)}"/><path d="${layers.streets.join("")}" stroke="${colours.streets}" stroke-width="${number(roadWidth * 0.73)}"/><path d="${layers.arteries.join("")}" stroke="${colours.arteries}" stroke-width="${number(roadWidth)}"/></g>`;
+  const water = layers.water.join("");
+  // The water fill covers any stroke on an internal tile edge.
+  const shoreline =
+    colours.twoColour && water
+      ? `<path d="${water}" fill="none" stroke="${colours.edge}" stroke-width="${number(roadWidth)}" stroke-linejoin="round"/>`
+      : "";
+  return `<rect width="${width}" height="${frame.height}" fill="${colours.land}"/>${mesh}<path d="${layers.parks.join("")}" fill="${colours.parks}"/>${shoreline}<path d="${water}" fill="${colours.water}"/><g fill="none" stroke-linecap="round" stroke-linejoin="round" transform="scale(1 ${frame.view.ground})"><path d="${layers.lanes.join("")}" stroke="${colours.lanes}" stroke-width="${number(roadWidth * 0.47)}"/><path d="${layers.streets.join("")}" stroke="${colours.streets}" stroke-width="${number(roadWidth * 0.73)}"/><path d="${layers.arteries.join("")}" stroke="${colours.arteries}" stroke-width="${number(roadWidth)}"/></g>`;
 }
 
 function emptyLayers(): LayerPaths {
@@ -959,11 +967,11 @@ export async function buildRelief(
       signal?.throwIfAborted();
       const position = batch[offset];
       if (index + offset >= nearTileCount) {
-        addGround(tile, position, farFrame, distanceLayers, colours.land);
+        addGround(tile, position, farFrame, distanceLayers, colours);
         continue;
       }
       if (position.zoom === groundFrame.zoom)
-        addGround(tile, position, groundFrame, layers, colours.land);
+        addGround(tile, position, groundFrame, layers, colours);
       if (position.zoom === buildingZoom)
         addBuildings(
           tile,
@@ -986,7 +994,7 @@ export async function buildRelief(
   const blocks = buildings
     .sort((a, b) => a.depth - b.depth || a.elevation - b.elevation)
     .map((building) => {
-      if (frame.horizon <= 0) return building.svg;
+      if (colours.twoColour || frame.horizon <= 0) return building.svg;
       const distance = Math.max(
         0,
         1 - (building.depth - frame.horizon) / (0.35 * frame.height),
@@ -1006,13 +1014,6 @@ export async function buildRelief(
   if (frame.horizon > 0) {
     const strip = (top: number, bottom: number, content: string) =>
       `<svg y="${top}" width="${width}" height="${bottom - top}" viewBox="0 ${top} ${width} ${bottom - top}" overflow="hidden">${content}</svg>`;
-    const stops = horizonStops(frame.height, frame.horizon, frame.skyline)
-      .map(
-        ({ y, sky, opacity }) =>
-          `<stop offset="${y}" stop-color="${sky ? options.theme.ink : options.theme.paper}" stop-opacity="${opacity}"/>`,
-      )
-      .join("");
-    const atmosphere = `<defs><linearGradient id="relief-atmosphere" x2="0" y2="1">${stops}</linearGradient></defs><rect data-pdf-fade="relief-atmosphere" width="${width}" height="${frame.height}" fill="url(#relief-atmosphere)"/>`;
     surface =
       `<rect width="${width}" height="${frame.height}" fill="${options.theme.paper}"/>` +
       strip(
@@ -1020,8 +1021,16 @@ export async function buildRelief(
         frame.horizon,
         groundSvg(farFrame, distanceLayers, colours),
       ) +
-      strip(frame.horizon, frame.height, surface) +
-      atmosphere;
+      strip(frame.horizon, frame.height, surface);
+    if (!colours.twoColour) {
+      const stops = horizonStops(frame.height, frame.horizon, frame.skyline)
+        .map(
+          ({ y, sky, opacity }) =>
+            `<stop offset="${y}" stop-color="${sky ? options.theme.ink : options.theme.paper}" stop-opacity="${opacity}"/>`,
+        )
+        .join("");
+      surface += `<defs><linearGradient id="relief-atmosphere" x2="0" y2="1">${stops}</linearGradient></defs><rect data-pdf-fade="relief-atmosphere" width="${width}" height="${frame.height}" fill="url(#relief-atmosphere)"/>`;
+    }
   }
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${frame.height}">${surface}${blocks}</svg>`;
   return {

@@ -9,10 +9,6 @@ const dotRows = Array.from(
   { length: 201 },
   (_, i) => `M${i % 2 ? -2 : 0} ${i * 4}h1004`,
 ).join("");
-const waves = Array.from(
-  { length: 68 },
-  (_, i) => `M-12 ${i * 12}${"q6 -7 12 0t12 0".repeat(43)}`,
-).join("");
 
 export function PrintmakingMap({
   data,
@@ -25,12 +21,10 @@ export function PrintmakingMap({
 }) {
   const clip = useId();
   const overprint = t.finish === "overprint";
-  const stitch = t.finish === "stitch";
   const cut = t.finish === "cut";
   const minor = minorRoadWidth * inkScale,
     major = mainRoadWidth * inkScale;
   const shadow = `translate(${1.2 * inkScale} ${1.7 * inkScale})`;
-  const stitchDash = `${2.8 * inkScale} ${1.6 * inkScale}`;
   return (
     <g strokeLinejoin="round" strokeLinecap="round">
       {cut && (
@@ -50,31 +44,21 @@ export function PrintmakingMap({
           </g>
         </g>
       )}
-      {(stitch || overprint) && (
+      {overprint && (
         <g>
           <defs>
             <clipPath id={clip}>
-              <path d={stitch ? data.water : data.parks} />
+              <path d={data.parks} />
             </clipPath>
           </defs>
           <g clipPath={`url(#${clip})`} fill="none">
-            {overprint ? (
-              <path
-                d={dotRows}
-                stroke={t.main}
-                strokeWidth="1.35"
-                strokeDasharray=".1 3.9"
-                opacity=".8"
-              />
-            ) : (
-              <path
-                d={waves}
-                stroke={t.minor}
-                strokeWidth=".72"
-                strokeDasharray="2.6 1.6"
-                opacity=".72"
-              />
-            )}
+            <path
+              d={dotRows}
+              stroke={t.main}
+              strokeWidth="1.35"
+              strokeDasharray=".1 3.9"
+              opacity=".8"
+            />
           </g>
         </g>
       )}
@@ -96,12 +80,7 @@ export function PrintmakingMap({
         </g>
       )}
       <g fill="none">
-        <path
-          d={data.minorRoads}
-          stroke={t.minor}
-          strokeWidth={minor}
-          strokeDasharray={stitch ? stitchDash : undefined}
-        />
+        <path d={data.minorRoads} stroke={t.minor} strokeWidth={minor} />
         {cut && (
           <path
             d={data.mainRoads}
@@ -119,14 +98,10 @@ export function PrintmakingMap({
             strokeWidth={major * 1.5}
           />
         )}
-        {stitch && (
-          <path d={data.mainRoads} stroke={t.water} strokeWidth={major * 2.2} />
-        )}
         <path
           d={data.mainRoads}
           stroke={t.main}
           strokeWidth={major * (cut ? 1.85 : 1.35)}
-          strokeDasharray={stitch ? stitchDash : undefined}
         />
       </g>
     </g>

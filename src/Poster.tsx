@@ -11,7 +11,7 @@ import type { City, MapGeometry } from "./maps";
 import { isPlateTheme, PlateMap, PlateReliefOverlay } from "./PlateMap";
 import { PrintLettering, plaqueFamily } from "./PrintLettering";
 import { PrintmakingMap } from "./PrintmakingMap";
-import type { Theme } from "./palette";
+import { isTwoColourTheme, type Theme } from "./palette";
 import { isPrintLayout, printDesign } from "./printLayouts";
 import { SketchMap, SketchReliefOverlay } from "./SketchMap";
 import type { Camera } from "./useBuildingView";
@@ -40,12 +40,25 @@ function Streets({
     return <HistoricStreets data={data} t={t} inkScale={inkScale} />;
   if (t.finish) return <PrintmakingMap data={data} t={t} inkScale={inkScale} />;
   const strokes = streetInk(t, inkScale);
+  const twoColour = isTwoColourTheme(t);
   return (
     <g strokeLinejoin="round" strokeLinecap="round">
       <path d={data.parks} fill={t.parks} />
+      {twoColour && (
+        <path
+          d={data.water}
+          fill="none"
+          stroke={t.ink}
+          strokeWidth={strokes.shoreline}
+        />
+      )}
       <path d={data.water} fill={t.water} />
       {data.footprints && (
-        <path d={data.footprints} fill={t.footprint ?? t.ink} opacity=".14" />
+        <path
+          d={data.footprints}
+          fill={t.footprint ?? t.ink}
+          opacity={twoColour ? undefined : ".14"}
+        />
       )}
       <path
         d={data.minorRoads}
@@ -271,6 +284,7 @@ export function Poster({
           box={box}
           height={height}
           showMapBorder={showMapBorder}
+          hardEdge={isTwoColourTheme(t)}
           theme={t}
         />
       )}
