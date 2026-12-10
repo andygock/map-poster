@@ -111,9 +111,6 @@ export default function App() {
     size = landscape ? { ...stock, w: stock.h, h: stock.w } : stock;
   const orientation =
     size.w === size.h ? "Square" : size.w > size.h ? "Landscape" : "Portrait";
-  const pngDpi = !angled && highResolution ? 600 : 300;
-  const pngWidth = Math.round((size.w / 25.4) * pngDpi);
-  const pngHeight = Math.round((size.h / 25.4) * pngDpi);
   const mapBorderAvailable = supportsMapBorder(template);
   const mapBorder = mapBorderAvailable && showMapBorder;
   const box = artworkBox((600 * size.h) / size.w, template, mapBorder);
@@ -147,6 +144,9 @@ export default function App() {
   // biome-ignore lint/correctness/useExhaustiveDependencies: changing the print area invalidates an in-flight road request.
   useEffect(() => () => roadRequest.current?.abort(), [roadKey]);
   const detailedRoads = roadDetail?.key === roadKey ? roadDetail.roads : null;
+  const pngDpi = !angled && (detailedRoads || highResolution) ? 600 : 300;
+  const pngWidth = Math.round((size.w / 25.4) * pngDpi);
+  const pngHeight = Math.round((size.h / 25.4) * pngDpi);
   const posterData = useMemo(
     () => (data && detailedRoads ? { ...data, ...detailedRoads } : data),
     [data, detailedRoads],
@@ -313,12 +313,18 @@ export default function App() {
           const img = new Image();
           img.src = source;
           await img.decode();
+          // The export SVG already declares the final pixel dimensions.
+          // Reject a size mismatch instead of scaling the decoded image.
+          if (img.naturalWidth !== pngWidth || img.naturalHeight !== pngHeight)
+            throw new Error(
+              "Could not render PNG at the requested resolution.",
+            );
           const canvas = document.createElement("canvas");
           canvas.width = pngWidth;
           canvas.height = pngHeight;
           const ctx = canvas.getContext("2d");
           if (!ctx) throw Error();
-          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          ctx.drawImage(img, 0, 0);
           output = await new Promise<Blob>((resolve, reject) =>
             canvas.toBlob((b) => (b ? resolve(b) : reject()), "image/png"),
           );
@@ -870,11 +876,13 @@ export default function App() {
           <label className={styles.outlineOption}>
             <input
               type="checkbox"
-              checked={highResolution}
-              disabled={exporting}
+              checked={pngDpi === 600}
+              disabled={exporting || !!detailedRoads}
               onChange={(e) => setHighResolution(e.currentTarget.checked)}
             />
-            High resolution (600 dpi)
+            {detailedRoads
+              ? "600 dpi for high-detail roads"
+              : "High resolution (600 dpi)"}
           </label>
         )}
         <small>
