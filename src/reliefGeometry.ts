@@ -6,6 +6,8 @@ import {
 import type { Theme } from "./palette";
 import type { ReliefArtwork, ReliefOptions, ReliefProgress } from "./relief";
 import {
+  distanceZoom,
+  horizonStops,
   maximumReliefPitch,
   reliefFraming,
   reliefPan,
@@ -673,6 +675,15 @@ function addBuildings(
   }
 }
 
+function groundSvg(frame: Frame, layers: LayerPaths, colours: Materials) {
+  const roadWidth = Math.max(1.2, Math.min(9, frame.unitsPerMetre * 6));
+  return `<rect width="${width}" height="${frame.height}" fill="${colours.land}"/><path d="${layers.parks.join("")}" fill="${colours.parks}"/><path d="${layers.water.join("")}" fill="${colours.water}"/><g fill="none" stroke-linecap="round" stroke-linejoin="round" transform="scale(1 ${frame.view.ground})"><path d="${layers.lanes.join("")}" stroke="${colours.lanes}" stroke-width="${number(roadWidth * 0.47)}"/><path d="${layers.streets.join("")}" stroke="${colours.streets}" stroke-width="${number(roadWidth * 0.73)}"/><path d="${layers.arteries.join("")}" stroke="${colours.arteries}" stroke-width="${number(roadWidth)}"/></g>`;
+}
+
+function emptyLayers(): LayerPaths {
+  return { parks: [], water: [], lanes: [], streets: [], arteries: [] };
+}
+
 export async function buildRelief(
   options: ReliefOptions,
   signal?: AbortSignal,
@@ -701,13 +712,24 @@ export async function buildRelief(
     } while (groundTiles.length > detailTileBudget);
     positions = [...groundTiles, ...positions];
   }
-  const layers: LayerPaths = {
-    parks: [],
-    water: [],
-    lanes: [],
-    streets: [],
-    arteries: [],
-  };
+  const layers = emptyLayers();
+  const distanceLayers = emptyLayers();
+  const farFrame = frameFor(
+    options,
+    distanceZoom(
+      buildingZoom,
+      frame.metresPerTile * frame.tileCount,
+      options.widthMetres,
+    ),
+  );
+  farFrame.height = frame.horizon;
+  farFrame.horizon = frame.skyline;
+  farFrame.originY = frame.distantOriginY;
+  farFrame.view.ground = frame.distantGround;
+  // Tile selection inverts the same vertical compression used to draw this band.
+  farFrame.pitch = (Math.acos(frame.distantGround) * 180) / Math.PI;
+  const nearTileCount = positions.length;
+  if (frame.horizon > 0) positions.push(...positionsFor(farFrame, false));
   const colours = materials(options.theme);
   const buildings: Building[] = [];
   const shadows: string[] = [];
@@ -723,6 +745,11 @@ export async function buildRelief(
       await new Promise<void>((resolve) => setTimeout(resolve, 0));
       signal?.throwIfAborted();
       const position = batch[offset];
+      if (index + offset >= nearTileCount) {
+        addGround(tile, position, farFrame, distanceLayers);
+        report?.(++completed, positions.length);
+        continue;
+      }
       if (position.zoom === groundFrame.zoom)
         addGround(tile, position, groundFrame, layers);
       if (position.zoom === buildingZoom)
@@ -739,21 +766,51 @@ export async function buildRelief(
     }
   }
 
-  const roadWidth = Math.max(1.2, Math.min(9, frame.unitsPerMetre * 6));
-  const ground = `<rect width="${width}" height="${frame.height}" fill="${colours.land}"/><path d="${layers.parks.join("")}" fill="${colours.parks}"/><path d="${layers.water.join("")}" fill="${colours.water}"/><g fill="none" stroke-linecap="round" stroke-linejoin="round" transform="scale(1 ${frame.view.ground})"><path d="${layers.lanes.join("")}" stroke="${colours.lanes}" stroke-width="${number(roadWidth * 0.47)}"/><path d="${layers.streets.join("")}" stroke="${colours.streets}" stroke-width="${number(roadWidth * 0.73)}"/><path d="${layers.arteries.join("")}" stroke="${colours.arteries}" stroke-width="${number(roadWidth)}"/></g>`;
+  const ground = groundSvg(frame, layers, colours);
   const softShadow = `<use href="#relief-shadow" transform="translate(${number(frame.shadow.x * 2)} ${number(frame.shadow.y * 2)})" opacity=".065"/>`;
   const shade = shadows.length
     ? `<defs><path id="relief-shadow" d="${shadows.join("")}" fill="${colours.shadow}"/></defs><use href="#relief-shadow" opacity=".18"/>${softShadow}`
     : "";
   const blocks = buildings
     .sort((a, b) => a.depth - b.depth || a.elevation - b.elevation)
-    .map((building) => building.svg)
+    .map((building) => {
+      if (frame.horizon <= 0) return building.svg;
+      const distance = Math.max(
+        0,
+        1 - (building.depth - frame.horizon) / (0.35 * frame.height),
+      );
+      const haze =
+        0.68 *
+        Math.min(1, frame.horizon / (0.08 * frame.height)) *
+        Math.min(1, distance) ** 2;
+      return haze > 0.01
+        ? `<g opacity="${(1 - haze).toFixed(2)}">${building.svg}</g>`
+        : building.svg;
+    })
     .join("");
-  // Clip the ground and its shadows together; roofs may silhouette against the sky.
-  const surface =
-    frame.horizon > 0
-      ? `<rect width="${width}" height="${frame.height}" fill="${options.theme.paper}"/><svg y="${frame.horizon}" width="${width}" height="${frame.height - frame.horizon}" viewBox="0 ${frame.horizon} ${width} ${frame.height - frame.horizon}" overflow="hidden">${ground}${shade}</svg>`
-      : ground + shade;
+  // Clip the two ground projections at their shared edge. Building silhouettes
+  // are composited afterwards so nearby towers keep their foreground contrast.
+  let surface = ground + shade;
+  if (frame.horizon > 0) {
+    const strip = (top: number, bottom: number, content: string) =>
+      `<svg y="${top}" width="${width}" height="${bottom - top}" viewBox="0 ${top} ${width} ${bottom - top}" overflow="hidden">${content}</svg>`;
+    const stops = horizonStops(frame.height, frame.horizon, frame.skyline)
+      .map(
+        ({ y, sky, opacity }) =>
+          `<stop offset="${y}" stop-color="${sky ? options.theme.ink : options.theme.paper}" stop-opacity="${opacity}"/>`,
+      )
+      .join("");
+    const atmosphere = `<defs><linearGradient id="relief-atmosphere" x2="0" y2="1">${stops}</linearGradient></defs><rect width="${width}" height="${frame.height}" fill="url(#relief-atmosphere)"/>`;
+    surface =
+      `<rect width="${width}" height="${frame.height}" fill="${options.theme.paper}"/>` +
+      strip(
+        frame.skyline,
+        frame.horizon,
+        groundSvg(farFrame, distanceLayers, colours),
+      ) +
+      strip(frame.horizon, frame.height, surface) +
+      atmosphere;
+  }
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${frame.height}">${surface}${blocks}</svg>`;
   return {
     svg,

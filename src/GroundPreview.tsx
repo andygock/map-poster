@@ -2,7 +2,12 @@ import { memo, useEffect, useState } from "react";
 import type { GroundTileReply, GroundTileRequest } from "./groundWorker";
 import type { City } from "./maps";
 import type { Theme } from "./palette";
-import { reliefFraming, reliefProjection } from "./reliefProjection";
+import {
+  distanceZoom,
+  horizonStops,
+  reliefFraming,
+  reliefProjection,
+} from "./reliefProjection";
 import type { Camera } from "./useBuildingView";
 
 let nextId = 0;
@@ -82,78 +87,83 @@ export function GroundPreview({
   }, []);
   const latitude = (Math.max(-85, Math.min(85, centre.lat)) * Math.PI) / 180;
   const circumference = 40_075_016.686 * Math.cos(latitude);
-  // Wider skyline views can use coarser ground tiles without growing the tile set.
-  const tileMetres = camera.pitch > 70 ? Math.max(950, widthMetres / 2) : 950;
-  const zoom = Math.min(14, Math.floor(Math.log2(circumference / tileMetres)));
-  const count = 2 ** zoom;
-  const x = ((centre.lon + 180) / 360) * count;
-  const y = ((1 - Math.asinh(Math.tan(latitude)) / Math.PI) / 2) * count;
-  const originX = Math.floor(x),
-    originY = Math.floor(y);
-  const scale = ((circumference / count) * 1000) / widthMetres;
   const { east, south, ground } = reliefProjection(
     camera.bearing,
     camera.pitch,
   );
-  const { originY: targetY, horizon } = reliefFraming(height, ground);
-  const groundHeight = height - horizon;
-  const depthOffset = ((height + horizon) / 2 - targetY) / (ground * scale);
-  const midX = x - south * depthOffset,
-    midY = y + east * depthOffset;
-  // Invert the tilted viewport to find the north-up tiles its four corners span.
-  const halfX =
-    (Math.abs(east) * 1000 + (Math.abs(south) * groundHeight) / ground) /
-    (2 * scale);
-  const halfY =
-    (Math.abs(south) * 1000 + (Math.abs(east) * groundHeight) / ground) /
-    (2 * scale);
-  const tileRadius = (Math.abs(east) + Math.abs(south)) / 2;
-  const tiles = [];
-  if (worker) {
-    for (
-      let ty = Math.max(0, Math.floor(midY - halfY));
-      ty <= Math.min(count - 1, Math.floor(midY + halfY));
-      ty++
-    ) {
+  const { originY, horizon, skyline, distantGround, distantOriginY } =
+    reliefFraming(height, ground);
+  const tileMetres = camera.pitch > 70 ? Math.max(950, widthMetres / 2) : 950;
+  const zoom = Math.min(14, Math.floor(Math.log2(circumference / tileMetres)));
+  function strip(
+    top: number,
+    bottom: number,
+    targetY: number,
+    ground: number,
+    zoom: number,
+  ) {
+    const count = 2 ** zoom;
+    const x = ((centre.lon + 180) / 360) * count;
+    const y = ((1 - Math.asinh(Math.tan(latitude)) / Math.PI) / 2) * count;
+    const originX = Math.floor(x),
+      originY = Math.floor(y);
+    const scale = ((circumference / count) * 1000) / widthMetres;
+    const groundHeight = bottom - top;
+    const depthOffset = ((bottom + top) / 2 - targetY) / (ground * scale);
+    const midX = x - south * depthOffset,
+      midY = y + east * depthOffset;
+    // Invert the tilted viewport to find the north-up tiles its four corners span.
+    const halfX =
+      (Math.abs(east) * 1000 + (Math.abs(south) * groundHeight) / ground) /
+      (2 * scale);
+    const halfY =
+      (Math.abs(south) * 1000 + (Math.abs(east) * groundHeight) / ground) /
+      (2 * scale);
+    const tileRadius = (Math.abs(east) + Math.abs(south)) / 2;
+    const tiles = [];
+    if (worker) {
       for (
-        let tx = Math.floor(midX - halfX);
-        tx <= Math.floor(midX + halfX);
-        tx++
+        let ty = Math.max(0, Math.floor(midY - halfY));
+        ty <= Math.min(count - 1, Math.floor(midY + halfY));
+        ty++
       ) {
-        // The bounding rectangle includes off-screen tiles near a diagonal bearing.
-        const dx = tx + 0.5 - midX,
-          dy = ty + 0.5 - midY;
-        if (
-          Math.abs(east * dx + south * dy) > 500 / scale + tileRadius ||
-          Math.abs(east * dy - south * dx) >
-            groundHeight / (2 * scale * ground) + tileRadius
-        )
-          continue;
-        tiles.push(
-          <GroundTile
-            key={`${zoom}/${tx}/${ty}`}
-            worker={worker}
-            theme={theme}
-            zoom={zoom}
-            x={tx}
-            y={ty}
-            left={tx - originX}
-            top={ty - originY}
-          />,
-        );
+        for (
+          let tx = Math.floor(midX - halfX);
+          tx <= Math.floor(midX + halfX);
+          tx++
+        ) {
+          // The bounding rectangle includes off-screen tiles near a diagonal bearing.
+          const dx = tx + 0.5 - midX,
+            dy = ty + 0.5 - midY;
+          if (
+            Math.abs(east * dx + south * dy) > 500 / scale + tileRadius ||
+            Math.abs(east * dy - south * dx) >
+              groundHeight / (2 * scale * ground) + tileRadius
+          )
+            continue;
+          tiles.push(
+            <GroundTile
+              key={`${zoom}/${tx}/${ty}`}
+              worker={worker}
+              theme={theme}
+              zoom={zoom}
+              x={tx}
+              y={ty}
+              left={tx - originX}
+              top={ty - originY}
+            />,
+          );
+        }
       }
     }
-  }
-  return (
-    <g data-ground-preview="">
-      {horizon > 0 && <rect width="1000" height={horizon} fill={theme.paper} />}
+    return (
       <svg
         aria-hidden="true"
         overflow="hidden"
-        y={horizon}
+        y={top}
         width="1000"
         height={groundHeight}
-        viewBox={`0 ${horizon} 1000 ${groundHeight}`}
+        viewBox={`0 ${top} 1000 ${groundHeight}`}
       >
         <g
           transform={`translate(500 ${targetY}) matrix(${east * scale} ${-south * scale * ground} ${south * scale} ${east * scale * ground} 0 0) translate(${originX - x} ${originY - y})`}
@@ -161,6 +171,42 @@ export function GroundPreview({
           {tiles}
         </g>
       </svg>
+    );
+  }
+  return (
+    <g data-ground-preview="">
+      {horizon > 0 && (
+        <>
+          <rect width="1000" height={skyline} fill={theme.paper} />
+          {strip(
+            skyline,
+            horizon,
+            distantOriginY,
+            distantGround,
+            distanceZoom(zoom, circumference, widthMetres),
+          )}
+        </>
+      )}
+      {strip(horizon, height, originY, ground, zoom)}
+      {horizon > 0 && (
+        <>
+          <defs>
+            <linearGradient id="preview-atmosphere" x2="0" y2="1">
+              {horizonStops(height, horizon, skyline).map(
+                ({ name, y, sky, opacity }) => (
+                  <stop
+                    key={name}
+                    offset={y}
+                    stopColor={sky ? theme.ink : theme.paper}
+                    stopOpacity={opacity}
+                  />
+                ),
+              )}
+            </linearGradient>
+          </defs>
+          <rect width="1000" height={height} fill="url(#preview-atmosphere)" />
+        </>
+      )}
     </g>
   );
 }
