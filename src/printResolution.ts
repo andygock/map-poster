@@ -6,12 +6,16 @@ function pngSourceCredit(terrain: boolean) {
         ? " Elevation: Mapzen Terrain Tiles. https://github.com/tilezen/joerd/blob/master/docs/attribution.md"
         : ""),
   );
-  const bytes = new Uint8Array(text.length + 8);
+  return pngChunk(text);
+}
+
+function pngChunk(payload: Uint8Array) {
+  const bytes = new Uint8Array(payload.length + 8);
   const view = new DataView(bytes.buffer);
-  view.setUint32(0, text.length - 4);
-  bytes.set(text, 4);
+  view.setUint32(0, payload.length - 4);
+  bytes.set(payload, 4);
   let crc = 0xffffffff;
-  for (const byte of text) {
+  for (const byte of payload) {
     crc ^= byte;
     for (let bit = 0; bit < 8; bit++)
       crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0);
@@ -19,15 +23,22 @@ function pngSourceCredit(terrain: boolean) {
   view.setUint32(bytes.length - 4, (crc ^ 0xffffffff) >>> 0);
   return bytes;
 }
-/** Canvas encoders typically write 96 dpi. Set the PNG print density to match its 300 dpi pixel dimensions. */
-export async function setPrintResolution(png: Blob, terrain = false) {
+/** Canvas encoders typically write 96 dpi. Match the metadata to the rendered print density. */
+export async function setPrintResolution(
+  png: Blob,
+  dpi: number,
+  terrain = false,
+) {
   const bytes = new Uint8Array(await png.arrayBuffer());
   const view = new DataView(bytes.buffer);
-  // This fixed pHYs chunk stores 11,811 pixels/metre on both axes, including its CRC.
-  const density = Uint8Array.from([
-    0, 0, 0, 9, 112, 72, 89, 115, 0, 0, 46, 35, 0, 0, 46, 35, 1, 120, 165, 63,
-    118,
-  ]);
+  const payload = new Uint8Array(13);
+  const densityView = new DataView(payload.buffer);
+  const pixelsPerMetre = Math.round(dpi / 0.0254);
+  densityView.setUint32(0, 0x70485973);
+  densityView.setUint32(4, pixelsPerMetre);
+  densityView.setUint32(8, pixelsPerMetre);
+  payload[12] = 1;
+  const density = pngChunk(payload);
   for (let offset = 8; offset + 12 <= bytes.length; ) {
     const length = view.getUint32(offset),
       type = view.getUint32(offset + 4);

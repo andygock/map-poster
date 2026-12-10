@@ -1,10 +1,11 @@
-import { type City, mapWidthMetres } from "./maps";
+import { type City, mapWidthMetres, type RoadFrame } from "./maps";
 
 const circumference = 40_075_016.686;
 export const minimumZoom = 0.1;
 export const maximumZoom = 8;
 export const homeView = { x: 0, y: 0, zoom: 1 };
 export type MapView = typeof homeView;
+export type MapRect = { x: number; y: number; width: number; height: number };
 
 /** Camera offsets use the same Mercator units as the original 1000-wide city map. */
 export function mapProjection(city: City) {
@@ -20,4 +21,29 @@ export function limitPanY(y: number, originY: number, unit: number) {
     (0.002 - originY) / unit,
     Math.min((0.998 - originY) / unit, y),
   );
+}
+
+export function printRoadFrame(
+  city: City,
+  view: MapView,
+  map: MapRect,
+  aspect: number,
+): RoadFrame {
+  const { originY, unit } = mapProjection(city);
+  // Match the poster's centred SVG slice so portrait prints do not fetch roads
+  // across the full preview width. Keep the original coordinates for the inks.
+  const width = Math.min(map.width, map.height * aspect);
+  const height = width / aspect;
+  const worldPerUnit = (1000 * unit) / (view.zoom * map.width);
+  const centreX = ((city.lon + 180) / 360 + view.x * unit) % 1;
+  const centreY = originY + view.y * unit;
+  return {
+    left: centreX - (width * worldPerUnit) / 2,
+    right: centreX + (width * worldPerUnit) / 2,
+    top: centreY - (height * worldPerUnit) / 2,
+    bottom: centreY + (height * worldPerUnit) / 2,
+    x: map.x + (map.width - width) / 2,
+    y: map.y + (map.height - height) / 2,
+    width,
+  };
 }

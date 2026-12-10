@@ -75,8 +75,33 @@
   height: 37px;
   padding: 0 16px;
 }
-.header .export {
+.headerActions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
   margin-left: auto;
+}
+.headerActions button,
+.detailReady {
+  white-space: nowrap;
+}
+.fetchDetail,
+.detailReady {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 37px;
+  padding: 0 12px;
+  font-size: 13px;
+  font-weight: 600;
+  color: inherit;
+}
+.fetchDetail {
+  border: 1px solid #777777;
+  border-radius: 5px;
+}
+.fetchDetail:hover:enabled {
+  background: #ffffff1a;
 }
 .export:hover {
   background: #f6f6f6;
@@ -533,6 +558,15 @@
     padding: 0 11px;
     font-size: 12px;
   }
+  .headerActions {
+    gap: 6px;
+  }
+  .fetchDetail,
+  .detailReady {
+    min-height: 33px;
+    padding-inline: 8px;
+    font-size: 12px;
+  }
   .layout {
     display: flex;
     flex-direction: column;
@@ -571,6 +605,24 @@
   }
   .source {
     padding-top: 18px;
+  }
+}
+@media (max-width: 760px) {
+  .header:has(.fetchDetail, .detailReady) .brandSub {
+    display: none;
+  }
+}
+@media (max-width: 480px) {
+  .header {
+    padding-inline: 10px;
+  }
+  .brand {
+    font-size: 21px;
+  }
+  .exportSuffix,
+  .detailReady svg,
+  .headerActions .export svg {
+    display: none;
   }
 }
 .lettering {

@@ -32,15 +32,28 @@ import {
   Scan,
   X,
 } from "lucide-react";
-import { type SetStateAction, useCallback, useRef, useState } from "react";
+import {
+  type SetStateAction,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { ActivityStatus, startActivity } from "./ActivityStatus";
 import { CartoucheHandle } from "./CartoucheHandle";
 import { CityPicker } from "./CityPicker";
 import { centreCartouche } from "./cartouchePosition";
 import { assetDataUrl } from "./exportAsset";
 import { MapGestures } from "./MapGestures";
-import { mapWidthMetres } from "./maps";
-import { homeView, type MapView, maximumZoom, minimumZoom } from "./mapView";
+import { loadDetailedRoads, mapWidthMetres } from "./maps";
+import {
+  homeView,
+  type MapView,
+  maximumZoom,
+  minimumZoom,
+  printRoadFrame,
+} from "./mapView";
 import { coordinates, Poster } from "./Poster";
 import { formats, themes } from "./palette";
 import { defaultPoster, maximumTitleLength } from "./posterConfig";
@@ -82,8 +95,15 @@ export default function App() {
   const frame = useMapFrame(city, view, setView, dragging, !angled);
   const data = frame.geometry,
     zoom = frame.zoom;
-  const [busy, setBusy] = useState(false),
+  const [exporting, setExporting] = useState(false),
     [exportError, setExportError] = useState(false);
+  const [fetchingRoads, setFetchingRoads] = useState(false);
+  const roadRequest = useRef<AbortController>(null);
+  const [roadDetail, setRoadDetail] = useState<{
+    key: string;
+    roads: Awaited<ReturnType<typeof loadDetailedRoads>>;
+  }>();
+  const [highResolution, setHighResolution] = useState(false);
   const svgRef = useRef<SVGSVGElement>(null),
     dialog = useRef<HTMLDialogElement>(null);
   const t = printPalette(themes[theme], template),
@@ -91,6 +111,9 @@ export default function App() {
     size = landscape ? { ...stock, w: stock.h, h: stock.w } : stock;
   const orientation =
     size.w === size.h ? "Square" : size.w > size.h ? "Landscape" : "Portrait";
+  const pngDpi = !angled && highResolution ? 600 : 300;
+  const pngWidth = Math.round((size.w / 25.4) * pngDpi);
+  const pngHeight = Math.round((size.h / 25.4) * pngDpi);
   const mapBorderAvailable = supportsMapBorder(template);
   const mapBorder = mapBorderAvailable && showMapBorder;
   const box = artworkBox((600 * size.h) / size.w, template, mapBorder);
@@ -116,6 +139,20 @@ export default function App() {
     inkScale,
   );
   const aspect = box.width / box.height;
+  const roadFrame =
+    !angled && zoom < homeView.zoom
+      ? printRoadFrame(city, view, frame.mapRect, aspect)
+      : undefined;
+  const roadKey = roadFrame ? JSON.stringify(roadFrame) : "";
+  // biome-ignore lint/correctness/useExhaustiveDependencies: changing the print area invalidates an in-flight road request.
+  useEffect(() => () => roadRequest.current?.abort(), [roadKey]);
+  const detailedRoads = roadDetail?.key === roadKey ? roadDetail.roads : null;
+  const posterData = useMemo(
+    () => (data && detailedRoads ? { ...data, ...detailedRoads } : data),
+    [data, detailedRoads],
+  );
+  // Keep neighbouring streets legible as more roads share the same sheet.
+  const posterInkScale = detailedRoads ? inkScale * Math.sqrt(zoom) : inkScale;
   const buildings = useBuildingView(
     angled,
     frame.centre,
@@ -172,10 +209,41 @@ export default function App() {
       outlineFonts: current.outlineFonts,
     }));
   };
+  async function fetchHighDetail() {
+    if (
+      !roadFrame ||
+      detailedRoads ||
+      !ready ||
+      dragging ||
+      roadRequest.current
+    )
+      return;
+    const request = new AbortController();
+    roadRequest.current = request;
+    setFetchingRoads(true);
+    const task = startActivity("Fetching high detail", city.city);
+    try {
+      const roads = await loadDetailedRoads(
+        roadFrame,
+        request.signal,
+        (done, total) => task.update(`Road tiles ${done} / ${total}`),
+      );
+      setRoadDetail({ key: roadKey, roads });
+      task.finish("High detail ready", city.city);
+    } catch {
+      if (request.signal.aborted) task.finish();
+      else
+        task.finish("High detail unavailable", "Retry to fetch detailed roads");
+    } finally {
+      roadRequest.current = null;
+      setFetchingRoads(false);
+    }
+  }
+
   async function download() {
     const original = svgRef.current;
-    if (!original || !ready || busy) return;
-    setBusy(true);
+    if (!original || !ready || exporting) return;
+    setExporting(true);
     setExportError(false);
     const task = startActivity(
       "Exporting poster",
@@ -184,8 +252,8 @@ export default function App() {
     let source = "";
     try {
       const hasLettering = template !== "Map only";
-      if (sketch && hasLettering) await waitForAntiqueFont();
       const printable = original.cloneNode(true) as SVGSVGElement;
+      if (sketch && hasLettering) await waitForAntiqueFont();
       const paper = printable.querySelector("[data-paper-texture]");
       const texture = paper?.getAttribute("href");
       if (paper && texture)
@@ -232,6 +300,11 @@ export default function App() {
         if (sketch && hasLettering && (filetype === "PNG" || !outlineFonts)) {
           await embedAntiqueFont(printable);
         }
+        if (filetype === "PNG") {
+          printable.setAttribute("width", String(pngWidth));
+          printable.setAttribute("height", String(pngHeight));
+          task.update(`${pngWidth} × ${pngHeight} px`);
+        }
         output = new Blob([new XMLSerializer().serializeToString(printable)], {
           type: "image/svg+xml;charset=utf-8",
         });
@@ -241,16 +314,19 @@ export default function App() {
           img.src = source;
           await img.decode();
           const canvas = document.createElement("canvas");
-          canvas.width = Math.round((size.w / 25.4) * 300);
-          canvas.height = Math.round((size.h / 25.4) * 300);
+          canvas.width = pngWidth;
+          canvas.height = pngHeight;
           const ctx = canvas.getContext("2d");
           if (!ctx) throw Error();
           ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-          task.update(`${canvas.width} × ${canvas.height} px`);
           output = await new Promise<Blob>((resolve, reject) =>
             canvas.toBlob((b) => (b ? resolve(b) : reject()), "image/png"),
           );
-          output = await setPrintResolution(output, angled && terrainScale > 0);
+          output = await setPrintResolution(
+            output,
+            pngDpi,
+            angled && terrainScale > 0,
+          );
         }
       }
       const url = URL.createObjectURL(output);
@@ -271,7 +347,7 @@ export default function App() {
       setExportError(true);
     } finally {
       if (source) URL.revokeObjectURL(source);
-      setBusy(false);
+      setExporting(false);
     }
   }
   return (
@@ -282,18 +358,38 @@ export default function App() {
           Atlas Press
         </div>
         <span className={styles.brandSub}>Map poster studio</span>
-        <button
-          type="button"
-          className={styles.export}
-          disabled={!ready}
-          onClick={() => {
-            setExportError(false);
-            dialog.current?.showModal();
-          }}
-        >
-          <ArrowDownToLine size={16} />
-          Export poster
-        </button>
+        <div className={styles.headerActions}>
+          {roadFrame &&
+            (detailedRoads ? (
+              <span className={styles.detailReady}>
+                <Check size={14} /> High detail ready
+              </span>
+            ) : (
+              <button
+                type="button"
+                className={styles.fetchDetail}
+                disabled={fetchingRoads || !ready || dragging}
+                onClick={fetchHighDetail}
+              >
+                {fetchingRoads ? "Fetching high detail…" : "Fetch high detail"}
+              </button>
+            ))}
+          <button
+            type="button"
+            className={styles.export}
+            aria-label="Export poster"
+            disabled={!ready}
+            onClick={() => {
+              setExportError(false);
+              dialog.current?.showModal();
+            }}
+          >
+            <ArrowDownToLine size={16} />
+            <span>
+              Export<span className={styles.exportSuffix}> poster</span>
+            </span>
+          </button>
+        </div>
       </header>
       <main className={styles.layout}>
         <aside className={styles.sidebar}>
@@ -633,11 +729,11 @@ export default function App() {
                   terrainScale={terrainScale}
                   camera={camera}
                   reliefWidth={reliefWidth}
-                  inkScale={inkScale}
-                  raster={dragging ? raster : undefined}
+                  inkScale={posterInkScale}
+                  raster={dragging && !detailedRoads ? raster : undefined}
                   caption={caption.trim() || city.city}
                   city={city}
-                  data={data}
+                  data={posterData}
                   t={t}
                   w={size.w}
                   h={size.h}
@@ -744,7 +840,7 @@ export default function App() {
       </main>
       <ActivityStatus />
       <dialog aria-label="Export poster" ref={dialog} className={styles.dialog}>
-        {busy && <ActivityStatus />}
+        {(fetchingRoads || exporting) && <ActivityStatus />}
         <div className={styles.dialogHead}>
           <h2>Export poster</h2>
           <button
@@ -762,7 +858,7 @@ export default function App() {
           File format
           <select
             value={filetype}
-            disabled={busy}
+            disabled={exporting}
             onChange={(e) => setField("filetype", e.target.value)}
           >
             <option value="PNG">PNG image</option>
@@ -770,9 +866,20 @@ export default function App() {
             <option value="PDF">PDF document</option>
           </select>
         </label>
+        {filetype === "PNG" && !angled && (
+          <label className={styles.outlineOption}>
+            <input
+              type="checkbox"
+              checked={highResolution}
+              disabled={exporting}
+              onChange={(e) => setHighResolution(e.currentTarget.checked)}
+            />
+            High resolution (600 dpi)
+          </label>
+        )}
         <small>
           {filetype === "PNG"
-            ? `${Math.round((size.w / 25.4) * 300)} × ${Math.round((size.h / 25.4) * 300)} px`
+            ? `${pngWidth} × ${pngHeight} px`
             : `${size.w} × ${size.h} mm · Scalable vector`}
         </small>
         {filetype !== "PNG" && template !== "Map only" && (
@@ -780,7 +887,7 @@ export default function App() {
             <input
               type="checkbox"
               checked={outlineFonts}
-              disabled={busy}
+              disabled={exporting}
               onChange={(e) =>
                 setField("outlineFonts", e.currentTarget.checked)
               }
@@ -808,11 +915,11 @@ export default function App() {
         <button
           type="button"
           className={styles.export}
-          disabled={busy}
+          disabled={exporting || !ready}
           onClick={download}
         >
           <ArrowDownToLine size={16} />
-          {busy ? "Preparing…" : `Download ${filetype}`}
+          {exporting ? "Preparing…" : `Download ${filetype}`}
         </button>
       </dialog>
     </div>

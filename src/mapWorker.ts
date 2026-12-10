@@ -4,6 +4,7 @@ import type {
   MapGeometry,
   MapWorkerReply,
   MapWorkerRequest,
+  RoadFrame,
 } from "./maps";
 import { clipRing, fetchTile, type TilePosition } from "./tileSource";
 
@@ -63,19 +64,60 @@ function frameFor(city: City, widthMetres: number) {
   const centreY = ((1 - Math.asinh(Math.tan(latitude)) / Math.PI) / 2) * size;
   const left = centreX - width / 2;
   const top = centreY - height / 2;
-  return { left, top, right: left + width, bottom: top + height, width, zoom };
+  return {
+    left,
+    top,
+    right: left + width,
+    bottom: top + height,
+    x: 0,
+    y: 0,
+    width: 1000,
+    zoom,
+  };
 }
 
 type Frame = ReturnType<typeof frameFor>;
+
+function tileBounds(frame: Frame) {
+  return {
+    left: Math.floor(frame.left),
+    right: Math.ceil(frame.right),
+    top: Math.max(0, Math.floor(frame.top)),
+    bottom: Math.min(2 ** frame.zoom, Math.ceil(frame.bottom)),
+  };
+}
+
+function detailedFrame(roads: RoadFrame): Frame {
+  // Use the finest source tiles that fit the request budget. Suburban and
+  // regional prints can need hundreds of tiles even after cropping to the page.
+  for (let zoom = 14; ; zoom--) {
+    const size = 2 ** zoom;
+    const frame = {
+      ...roads,
+      left: roads.left * size,
+      right: roads.right * size,
+      top: roads.top * size,
+      bottom: roads.bottom * size,
+      zoom,
+    };
+    const bounds = tileBounds(frame);
+    const tileCount =
+      (bounds.right - bounds.left) * Math.max(0, bounds.bottom - bounds.top);
+    if (tileCount <= 384 || zoom === 0) return frame;
+  }
+}
 
 function addTile(
   output: Record<MapLayer, string[]>,
   tile: VectorTile,
   position: TilePosition,
   frame: Frame,
+  roadsOnly: boolean,
 ) {
-  const scale = 1000 / frame.width;
+  const scale = frame.width / (frame.right - frame.left);
+  const precision = roadsOnly ? 100 : 10;
   for (const [name, layer] of Object.entries(tile.layers)) {
+    if (roadsOnly && name !== "transportation") continue;
     if (
       !(name === "building" && frame.zoom === 14) &&
       !["water", "park", "landuse", "landcover", "transportation"].includes(
@@ -104,9 +146,11 @@ function addTile(
         const points = filled ? clipRing(line, extent) : line;
         if (points.length < (filled ? 3 : 2)) continue;
         const segments = points.map(({ x, y }) => {
-          const projectedX = (position.x + x / extent - frame.left) * scale;
-          const projectedY = (position.y + y / extent - frame.top) * scale;
-          return `${Math.round(projectedX * 10) / 10} ${Math.round(projectedY * 10) / 10}`;
+          const projectedX =
+            frame.x + (position.x + x / extent - frame.left) * scale;
+          const projectedY =
+            frame.y + (position.y + y / extent - frame.top) * scale;
+          return `${Math.round(projectedX * precision) / precision} ${Math.round(projectedY * precision) / precision}`;
         });
         output[group].push(`M${segments.join(" ")}${filled ? "Z" : ""}`);
       }
@@ -114,19 +158,18 @@ function addTile(
   }
 }
 
-export async function fetchMap(
-  city: City,
-  widthMetres: number,
+async function fetchMap(
+  request: MapWorkerRequest,
   report?: (completed: number, total: number) => void,
 ): Promise<MapGeometry> {
-  const frame = frameFor(city, widthMetres);
+  const roadsOnly = "roads" in request;
+  const frame = roadsOnly
+    ? detailedFrame(request.roads)
+    : frameFor(request.city, request.widthMetres);
+  const bounds = tileBounds(frame);
   const positions: TilePosition[] = [];
-  for (let x = Math.floor(frame.left); x < frame.right; x++) {
-    for (
-      let y = Math.max(0, Math.floor(frame.top));
-      y < Math.min(frame.bottom, 2 ** frame.zoom);
-      y++
-    ) {
+  for (let x = bounds.left; x < bounds.right; x++) {
+    for (let y = bounds.top; y < bounds.bottom; y++) {
       positions.push({ x, y, zoom: frame.zoom });
     }
   }
@@ -144,7 +187,7 @@ export async function fetchMap(
     const batch = positions.slice(index, index + 4);
     const results = await Promise.allSettled(
       batch.map(async (position) => {
-        addTile(output, await fetchTile(position), position, frame);
+        addTile(output, await fetchTile(position), position, frame, roadsOnly);
         completed++;
         report?.(completed, positions.length);
       }),
@@ -166,9 +209,9 @@ const context = self as unknown as {
   postMessage: (reply: MapWorkerReply) => void;
 };
 
-context.onmessage = async ({ data: { city, widthMetres } }) => {
+context.onmessage = async ({ data: request }) => {
   try {
-    const data = await fetchMap(city, widthMetres, (completed, total) => {
+    const data = await fetchMap(request, (completed, total) => {
       context.postMessage({ progress: { completed, total } });
     });
     context.postMessage({ data });

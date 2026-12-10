@@ -124,14 +124,24 @@ export type MapWorkerReply =
   | { data: MapGeometry }
   | { error: string }
   | { progress: { completed: number; total: number } };
-export interface MapWorkerRequest {
-  city: City;
-  widthMetres: number;
+export interface RoadFrame {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+  // Destination rectangle in the existing poster map's geometry coordinates.
+  x: number;
+  y: number;
+  width: number;
 }
+
+export type MapWorkerRequest =
+  | { city: City; widthMetres: number }
+  | { roads: RoadFrame };
 
 const liveMaps = new Map<string, MapGeometry>();
 
-function loadLiveMap(
+async function loadLiveMap(
   city: City,
   widthMetres: number,
   signal?: AbortSignal,
@@ -142,9 +152,37 @@ function loadLiveMap(
   const cached = liveMaps.get(key);
   if (cached) {
     report?.(1, 1);
-    return Promise.resolve(cached);
+    return cached;
   }
 
+  const data = await loadFromWorker({ city, widthMetres }, signal, report);
+  if (liveMaps.size >= 6) {
+    const oldest = liveMaps.keys().next().value;
+    if (oldest !== undefined) liveMaps.delete(oldest);
+  }
+  liveMaps.set(key, data);
+  return data;
+}
+
+export async function loadDetailedRoads(
+  roads: RoadFrame,
+  signal: AbortSignal,
+  report?: (completed: number, total: number) => void,
+) {
+  const { minorRoads, mainRoads } = await loadFromWorker(
+    { roads },
+    signal,
+    report,
+  );
+  return { minorRoads, mainRoads };
+}
+
+function loadFromWorker(
+  request: MapWorkerRequest,
+  signal?: AbortSignal,
+  report?: (completed: number, total: number) => void,
+): Promise<MapGeometry> {
+  signal?.throwIfAborted();
   return new Promise((resolve, reject) => {
     const worker = new Worker(new URL("./mapWorker.ts", import.meta.url), {
       type: "module",
@@ -168,11 +206,6 @@ function loadLiveMap(
         reject(new Error(data.error));
         return;
       }
-      if (liveMaps.size >= 6) {
-        const oldest = liveMaps.keys().next().value;
-        if (oldest !== undefined) liveMaps.delete(oldest);
-      }
-      liveMaps.set(key, data.data);
       resolve(data.data);
     };
     worker.onerror = () => {
@@ -180,6 +213,6 @@ function loadLiveMap(
       reject(new Error("The map could not be processed."));
     };
     signal?.addEventListener("abort", abort, { once: true });
-    worker.postMessage({ city, widthMetres } satisfies MapWorkerRequest);
+    worker.postMessage(request);
   });
 }

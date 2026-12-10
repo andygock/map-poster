@@ -129,6 +129,7 @@ export function useMapFrame(
     y = 400 + (view.y - (frame?.y ?? 0)) / scale - height / 2;
   return {
     geometryWidth: width,
+    mapRect: { x, y, width, height },
     viewBox: `${x} ${y} ${width} ${height}`,
     centre: { ...city, ...centreAt(view.x, view.y) },
     zoom: view.zoom,
