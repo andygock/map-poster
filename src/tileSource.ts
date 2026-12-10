@@ -47,16 +47,19 @@ export async function decodeVectorTile(blob: Blob) {
   return new VectorTile(new PbfReader(bytes));
 }
 
-export function clipRing(points: Point[], extent: number) {
-  // Vector tiles overlap at their edges. Clip fills to the tile itself so
-  // adjoining polygons can share a boundary without one ring filling a hole.
-  const edges = [
+function tileEdges(extent: number) {
+  return [
     ["x", 0, 1],
     ["x", extent, -1],
     ["y", 0, 1],
     ["y", extent, -1],
   ] as const;
-  for (const [axis, boundary, direction] of edges) {
+}
+
+export function clipRing(points: Point[], extent: number) {
+  // Vector tiles overlap at their edges. Clip fills to the tile itself so
+  // adjoining polygons can share a boundary without one ring filling a hole.
+  for (const [axis, boundary, direction] of tileEdges(extent)) {
     const result: Point[] = [];
     const other = axis === "x" ? "y" : "x";
     const inside = (point: Point) => (point[axis] - boundary) * direction >= 0;
@@ -76,4 +79,41 @@ export function clipRing(points: Point[], extent: number) {
     points = result;
   }
   return points;
+}
+
+export function clipLine(points: Point[], extent: number) {
+  let lines = [points];
+  // Buffered copies of a border can have different dash phases. Clip each
+  // tile's copy to its own bounds before applying the stroke.
+  for (const [axis, boundary, direction] of tileEdges(extent)) {
+    const other = axis === "x" ? "y" : "x";
+    const inside = (point: Point) => (point[axis] - boundary) * direction >= 0;
+    const clipped: Point[][] = [];
+    for (const line of lines) {
+      let run: Point[] = [];
+      let previous: Point | undefined;
+      for (const point of line) {
+        const keep = inside(point);
+        if (previous && inside(previous) !== keep) {
+          const fraction =
+            (boundary - previous[axis]) / (point[axis] - previous[axis]);
+          run.push({
+            ...previous,
+            [axis]: boundary,
+            [other]:
+              previous[other] + fraction * (point[other] - previous[other]),
+          });
+          if (!keep) {
+            clipped.push(run);
+            run = [];
+          }
+        }
+        if (keep) run.push(point);
+        previous = point;
+      }
+      if (run.length > 1) clipped.push(run);
+    }
+    lines = clipped;
+  }
+  return lines;
 }

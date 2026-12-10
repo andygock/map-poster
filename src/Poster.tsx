@@ -1,12 +1,7 @@
 import { type Ref, useEffect, useMemo, useState } from "react";
 import terrainCredits from "../public/terrain-credits.txt?raw";
 import { antiqueFamily, waitForAntiqueFont } from "./antiqueFont";
-import {
-  type MapBox,
-  mainRoadWidth,
-  minorRoadWidth,
-  type Template,
-} from "./artwork";
+import { type MapBox, streetInk, type Template } from "./artwork";
 import antiquePaper from "./assets/antique-paper.png";
 import type { CartouchePosition } from "./cartouchePosition";
 import { FadedMapFinish } from "./FadedMapFinish";
@@ -14,17 +9,19 @@ import { GroundPreview } from "./GroundPreview";
 import { HistoricStreets, isHistoricTheme } from "./historicStyles";
 import type { City, MapGeometry } from "./maps";
 import { isPlateTheme, PlateMap, PlateReliefOverlay } from "./PlateMap";
-import { PrintLettering } from "./PrintLettering";
+import { PrintLettering, plaqueFamily } from "./PrintLettering";
 import { PrintmakingMap } from "./PrintmakingMap";
 import type { Theme } from "./palette";
 import { isPrintLayout, printDesign } from "./printLayouts";
 import { SketchMap, SketchReliefOverlay } from "./SketchMap";
 import type { Camera } from "./useBuildingView";
 
-export function coordinates(c: City) {
+export function coordinates(c: City, compact = false) {
+  const precision = compact ? 3 : 4;
+  const gap = compact ? "" : " ";
   return [
-    `${Math.abs(c.lat).toFixed(4)}° ${c.lat >= 0 ? "N" : "S"}`,
-    `${Math.abs(c.lon).toFixed(4)}° ${c.lon >= 0 ? "E" : "W"}`,
+    `${Math.abs(c.lat).toFixed(precision)}°${gap}${c.lat >= 0 ? "N" : "S"}`,
+    `${Math.abs(c.lon).toFixed(precision)}°${gap}${c.lon >= 0 ? "E" : "W"}`,
   ];
 }
 
@@ -42,25 +39,35 @@ function Streets({
   if (isHistoricTheme(t.name))
     return <HistoricStreets data={data} t={t} inkScale={inkScale} />;
   if (t.finish) return <PrintmakingMap data={data} t={t} inkScale={inkScale} />;
+  const strokes = streetInk(t, inkScale);
   return (
     <g strokeLinejoin="round" strokeLinecap="round">
       <path d={data.parks} fill={t.parks} />
       <path d={data.water} fill={t.water} />
       {data.footprints && (
-        <path d={data.footprints} fill={t.ink} opacity=".14" />
+        <path d={data.footprints} fill={t.footprint ?? t.ink} opacity=".14" />
       )}
       <path
         d={data.minorRoads}
         fill="none"
         stroke={t.minor}
-        strokeWidth={minorRoadWidth * inkScale}
+        strokeWidth={strokes.minor}
       />
       <path
         d={data.mainRoads}
         fill="none"
         stroke={t.main}
-        strokeWidth={mainRoadWidth * inkScale}
+        strokeWidth={strokes.main}
       />
+      {t.boundary && data.boundaries && (
+        <path
+          d={data.boundaries}
+          fill="none"
+          stroke={t.boundary}
+          strokeWidth={strokes.boundary}
+          strokeDasharray={strokes.boundaryDash.join(" ")}
+        />
+      )}
     </g>
   );
 }
@@ -121,36 +128,43 @@ export function Poster({
   const letteringScale = Math.min(1, height / 600);
   const borderGap = 5 * letteringScale;
   const citylineBottom = height - (showMapBorder ? 21 * letteringScale : 0);
-  const [lat, lon] = coordinates(centre);
+  const plaque = template === "Plaque";
+  const faded = template === "Fade";
+  const [lat, lon] = coordinates(centre, plaque);
   const design = isPrintLayout(template)
     ? printDesign(template, height, cartouchePosition)
     : undefined;
-  const faded = template === "Fade";
-  const title = faded ? caption.toLocaleUpperCase() : caption;
-  const location = faded
-    ? (city.region || city.country).toLocaleUpperCase()
-    : [city.country, lat, lon].filter(Boolean).join("  ·  ");
+  const title = faded || plaque ? caption.toLocaleUpperCase() : caption;
+  const location = plaque
+    ? city.country.toLocaleUpperCase()
+    : faded
+      ? (city.region || city.country).toLocaleUpperCase()
+      : [city.country, lat, lon].filter(Boolean).join("  ·  ");
   const sketch = t.name === "Antique sketch";
   const [fontReady, setFontReady] = useState(false);
   useEffect(() => {
-    if (sketch && !fontReady)
+    if (sketch && !plaque && !fontReady)
       void waitForAntiqueFont()
         .then(() => setFontReady(true))
         .catch(() => {});
-  }, [sketch, fontReady]);
+  }, [sketch, plaque, fontReady]);
   const serif = sketch ? antiqueFamily : "Georgia,serif";
-  const measureSerif = sketch && !fontReady ? "Georgia,serif" : serif;
+  const measureFamily = plaque
+    ? plaqueFamily
+    : sketch && !fontReady
+      ? "Georgia,serif"
+      : serif;
   const [captionWidth, locationWidth] = useMemo(() => {
     const ctx = document.createElement("canvas").getContext("2d");
     if (!ctx) return [Math.max(1, title.length), Math.max(1, location.length)];
-    ctx.font = `italic 100px ${measureSerif}`;
-    const italic = faded ? 0 : ctx.measureText(title).width;
-    ctx.font = `100px ${measureSerif}`;
+    ctx.font = `${plaque ? "700" : "italic"} 100px ${measureFamily}`;
+    const styledTitle = ctx.measureText(title).width;
+    ctx.font = `100px ${measureFamily}`;
     return [
-      Math.max(1, italic, ctx.measureText(title).width) / 100,
+      Math.max(1, faded ? 0 : styledTitle, ctx.measureText(title).width) / 100,
       Math.max(1, ctx.measureText(location).width) / 100,
     ];
-  }, [title, location, measureSerif, faded]);
+  }, [title, location, measureFamily, faded, plaque]);
   return (
     <svg
       ref={svgRef}
@@ -273,7 +287,9 @@ export function Poster({
           theme={t}
           caption={title}
           location={location}
-          coordinates={faded && showCoordinates ? `${lat} / ${lon}` : undefined}
+          coordinates={
+            (faded || plaque) && showCoordinates ? `${lat} / ${lon}` : undefined
+          }
           captionWidth={captionWidth}
           locationWidth={locationWidth}
         />

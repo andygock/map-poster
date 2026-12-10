@@ -292,8 +292,9 @@ export default function App() {
     let source = "";
     try {
       const hasLettering = template !== "Map only";
+      const antiqueLettering = sketch && hasLettering && template !== "Plaque";
       const printable = original.cloneNode(true) as SVGSVGElement;
-      if (sketch && hasLettering) await waitForAntiqueFont();
+      if (antiqueLettering) await waitForAntiqueFont();
       const paper = printable.querySelector("[data-paper-texture]");
       const texture = paper?.getAttribute("href");
       if (paper && texture)
@@ -329,15 +330,15 @@ export default function App() {
           (node) =>
             outlineFonts ||
             /[^\u0020-\u007e\u00a0-\u00ff]/u.test(node.textContent ?? ""),
-          sketch ? embedAntiqueFont : undefined,
+          antiqueLettering ? embedAntiqueFont : undefined,
         );
       }
       let output: Blob;
       if (filetype === "PDF") {
         const { posterPdf } = await import("./posterPdf");
-        output = await posterPdf(printable, size, sketch);
+        output = await posterPdf(printable, size, antiqueLettering);
       } else {
-        if (sketch && hasLettering && (filetype === "PNG" || !outlineFonts)) {
+        if (antiqueLettering && (filetype === "PNG" || !outlineFonts)) {
           await embedAntiqueFont(printable);
         }
         if (filetype === "PNG") {
@@ -607,7 +608,7 @@ export default function App() {
                 Show header rule
               </label>
             )}
-            {template === "Fade" && (
+            {(template === "Fade" || template === "Plaque") && (
               <label className={styles.layoutDetail}>
                 <input
                   type="checkbox"

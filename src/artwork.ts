@@ -14,6 +14,16 @@ export type Template = (typeof templates)[number];
 export const minorRoadWidth = 0.48;
 export const mainRoadWidth = 0.92;
 
+export function streetInk(theme: Theme, scale: number) {
+  const estuary = theme.name === "Estuary";
+  return {
+    minor: minorRoadWidth * scale * (estuary ? 1.25 : 1),
+    main: mainRoadWidth * scale * (estuary ? 1.9 : 1),
+    boundary: 1.55 * scale,
+    boundaryDash: [7 * scale, 4 * scale],
+  };
+}
+
 export function supportsMapBorder(template: Template) {
   return template === "Map only" || template === "Cityline";
 }

@@ -1,6 +1,11 @@
 import { cartoucheCentre, centreCartouche } from "./cartouchePosition";
 
-export const printLayouts = ["Headpiece", "Cartouche", "Fade"] as const;
+export const printLayouts = [
+  "Headpiece",
+  "Cartouche",
+  "Fade",
+  "Plaque",
+] as const;
 export type PrintLayout = (typeof printLayouts)[number];
 export function isPrintLayout(name: string): name is PrintLayout {
   return printLayouts.some((layout) => layout === name);
@@ -55,6 +60,19 @@ export function printDesign(
           width: 600 - 112 * s,
           size: 39 * s,
         },
+      };
+    }
+    case "Plaque": {
+      const inset = 20 * s;
+      return {
+        box: {
+          x: inset,
+          y: inset,
+          width: 600 - 2 * inset,
+          height: h - 2 * inset,
+        },
+        // The plaque overlaps the map and sits one more inset from its edge.
+        lettering: { x: 300, y: h - 106 * s, width: 228 * s, size: 19 * s },
       };
     }
   }

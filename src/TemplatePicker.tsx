@@ -10,6 +10,7 @@ function PrintIcon({ layout }: { layout: Template }) {
   const pattern = `swatch-${layout.replaceAll(" ", "-")}`;
   const theme = { ink: "#333", paper: "#fff" };
   const faded = layout === "Fade";
+  const uppercase = faded || layout === "Plaque";
   return (
     <svg
       className={styles.templateIcon}
@@ -55,9 +56,15 @@ function PrintIcon({ layout }: { layout: Template }) {
           height={height}
           showHeaderRule
           theme={theme}
-          caption={faded ? "ATLAS" : "Atlas"}
-          location={faded ? "STREET PLAN" : "Street plan"}
-          coordinates={faded ? "48.8566° N / 2.3522° E" : undefined}
+          caption={uppercase ? "ATLAS" : "Atlas"}
+          location={uppercase ? "STREET PLAN" : "Street plan"}
+          coordinates={
+            faded
+              ? "48.8566° N / 2.3522° E"
+              : uppercase
+                ? "48.857°N / 2.352°E"
+                : undefined
+          }
           captionWidth={2.5}
           locationWidth={5}
         />

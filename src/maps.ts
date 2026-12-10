@@ -8,6 +8,7 @@ export interface City {
 }
 
 export interface MapGeometry {
+  boundaries?: string;
   footprints?: string;
   water: string;
   parks: string;

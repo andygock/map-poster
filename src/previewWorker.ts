@@ -1,4 +1,4 @@
-import { mainRoadWidth, minorRoadWidth } from "./artwork";
+import { streetInk } from "./artwork";
 import type { MapGeometry } from "./maps";
 import type { Theme } from "./palette";
 
@@ -16,6 +16,7 @@ self.onmessage = async ({
   const { geometry, theme, version, inkScale } = data;
   if (geometry)
     paths = {
+      boundaries: new Path2D(geometry.boundaries ?? ""),
       footprints: new Path2D(geometry.footprints ?? ""),
       water: new Path2D(geometry.water),
       parks: new Path2D(geometry.parks),
@@ -33,18 +34,25 @@ self.onmessage = async ({
   ctx.fill(paths.parks);
   ctx.fillStyle = theme.water;
   ctx.fill(paths.water);
-  ctx.fillStyle = theme.ink;
+  ctx.fillStyle = theme.footprint ?? theme.ink;
   ctx.globalAlpha = 0.14;
   ctx.fill(paths.footprints);
   ctx.globalAlpha = 1;
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
+  const strokes = streetInk(theme, inkScale);
   ctx.strokeStyle = theme.minor;
-  ctx.lineWidth = minorRoadWidth * inkScale;
+  ctx.lineWidth = strokes.minor;
   ctx.stroke(paths.minorRoads);
   ctx.strokeStyle = theme.main;
-  ctx.lineWidth = mainRoadWidth * inkScale;
+  ctx.lineWidth = strokes.main;
   ctx.stroke(paths.mainRoads);
+  if (theme.boundary) {
+    ctx.strokeStyle = theme.boundary;
+    ctx.lineWidth = strokes.boundary;
+    ctx.setLineDash(strokes.boundaryDash);
+    ctx.stroke(paths.boundaries);
+  }
   self.postMessage({
     version,
     blob: await surface.convertToBlob({ type: "image/png" }),

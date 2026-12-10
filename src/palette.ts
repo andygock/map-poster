@@ -270,6 +270,18 @@ export const themes = [
     ink: "#2f261a",
     paper: "#e1cca0",
   },
+  {
+    name: "Estuary",
+    land: "#fbf4e9",
+    minor: "#ddc2ab",
+    main: "#b77d63",
+    water: "#9ebfb1",
+    parks: "#dce0cc",
+    footprint: "#997456",
+    boundary: "#315d63",
+    ink: "#191919",
+    paper: "#ffffff",
+  },
 ];
 export type Theme = (typeof themes)[number];
 export const formats = [

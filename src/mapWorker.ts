@@ -6,7 +6,7 @@ import type {
   MapWorkerRequest,
   RoadFrame,
 } from "./maps";
-import { clipRing, fetchTile, type TilePosition } from "./tileSource";
+import { clipLine, clipRing, fetchTile, type TilePosition } from "./tileSource";
 
 type MapLayer = keyof MapGeometry;
 
@@ -34,6 +34,8 @@ function category(
 ): MapLayer | undefined {
   const label = String(properties.class ?? "");
   if (layer === "building") return "footprints";
+  if (layer === "boundary" && Number(properties.admin_level) === 2)
+    return "boundaries";
   if (layer === "water") return "water";
   if (layer === "park") return "parks";
   if (layer === "landuse" && greenLanduse.has(label)) return "parks";
@@ -120,9 +122,14 @@ function addTile(
     if (roadsOnly && name !== "transportation") continue;
     if (
       !(name === "building" && frame.zoom === 14) &&
-      !["water", "park", "landuse", "landcover", "transportation"].includes(
-        name,
-      )
+      ![
+        "boundary",
+        "water",
+        "park",
+        "landuse",
+        "landcover",
+        "transportation",
+      ].includes(name)
     )
       continue;
     for (let i = 0; i < layer.length; i++) {
@@ -142,8 +149,13 @@ function addTile(
       )
         continue;
 
-      for (const line of feature.loadGeometry()) {
-        const points = filled ? clipRing(line, extent) : line;
+      const lines = feature.loadGeometry();
+      const paths = filled
+        ? lines.map((line) => clipRing(line, extent))
+        : group === "boundaries"
+          ? lines.flatMap((line) => clipLine(line, extent))
+          : lines;
+      for (const points of paths) {
         if (points.length < (filled ? 3 : 2)) continue;
         const segments = points.map(({ x, y }) => {
           const projectedX =
@@ -175,6 +187,7 @@ async function fetchMap(
   }
 
   const output = {
+    boundaries: [],
     footprints: [],
     water: [],
     parks: [],
@@ -196,6 +209,7 @@ async function fetchMap(
     if (failure) throw failure.reason;
   }
   return {
+    boundaries: output.boundaries.join(""),
     footprints: output.footprints.join(""),
     water: output.water.join(""),
     parks: output.parks.join(""),

@@ -42,10 +42,11 @@ export function useRasterProof(
       data: { version: number; blob: Blob };
     }) => {
       if (data.version !== current) return;
-      task.finish(
-        "Preview ready",
-        `${theme.name} · ${geometry.footprints ? 5 : 4} map layers`,
-      );
+      const layers =
+        4 +
+        Number(!!geometry.footprints) +
+        Number(!!(theme.boundary && geometry.boundaries));
+      task.finish("Preview ready", `${theme.name} · ${layers} map layers`);
       setProof({
         geometry,
         theme,

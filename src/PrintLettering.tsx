@@ -4,6 +4,9 @@ import type { PrintLayout, printDesign } from "./printLayouts";
 
 const fadeTitleTracking = 0.16;
 const fadeLocationTracking = 0.22;
+const plaqueTitleTracking = 0.2;
+const plaqueLocationTracking = 0.36;
+export const plaqueFamily = "Arial,Helvetica,sans-serif";
 
 type Props = {
   fontFamily?: string;
@@ -66,6 +69,52 @@ export function PrintLettering({
   const { box, lettering: l } = design;
   const s = Math.min(1, height / 600);
   const { ink, paper } = theme;
+  if (layout === "Plaque") {
+    const lineWidth = l.width - 24 * s;
+    const titleWidth =
+      captionWidth + plaqueTitleTracking * Array.from(caption).length;
+    const subtitleWidth =
+      locationWidth + plaqueLocationTracking * Array.from(location).length;
+    return (
+      <g fill={ink} fontFamily={plaqueFamily} textAnchor="middle">
+        <rect
+          x={l.x - l.width / 2}
+          y={l.y - 34 * s}
+          width={l.width}
+          height={100 * s}
+          fill={paper}
+        />
+        <text
+          x={l.x}
+          y={l.y}
+          fontSize={Math.min(l.size, lineWidth / titleWidth)}
+          fontWeight="700"
+          letterSpacing={`${plaqueTitleTracking}em`}
+        >
+          {caption}
+        </text>
+        <text
+          x={l.x}
+          y={l.y + 26 * s}
+          fontSize={Math.min(12 * s, lineWidth / subtitleWidth)}
+          letterSpacing={`${plaqueLocationTracking}em`}
+        >
+          {location}
+        </text>
+        {coordinates && (
+          <text
+            x={l.x}
+            y={l.y + 50 * s}
+            fontSize={11 * s}
+            fillOpacity=".62"
+            letterSpacing=".05em"
+          >
+            {coordinates}
+          </text>
+        )}
+      </g>
+    );
+  }
   if (layout === "Fade") {
     const titleWidth =
       captionWidth + fadeTitleTracking * Array.from(caption).length;
