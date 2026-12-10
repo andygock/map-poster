@@ -9,15 +9,8 @@ import {
 
 export type { MapBox } from "./printLayouts";
 
-export const templates = [
-  "Map only",
-  "Cityline",
-  "Editorial",
-  "Masthead",
-  ...printLayouts,
-] as const;
+export const templates = ["Map only", "Cityline", ...printLayouts] as const;
 export type Template = (typeof templates)[number];
-export const printMargin = 38;
 export const minorRoadWidth = 0.48;
 export const mainRoadWidth = 0.92;
 
@@ -30,10 +23,6 @@ export function artworkBox(height: number, template: Template): MapBox {
       return { x: 0, y: 0, width: 600, height };
     case "Cityline":
       return { x: 0, y: 0, width: 600, height: height - 88 * s };
-    case "Masthead":
-      return { x: 0, y: 139 * s, width: 600, height: height - 139 * s };
-    case "Editorial":
-      return { x: 0, y: 0, width: 600, height: height - 118 * s };
   }
 }
 const citylineCarbon: Theme = {

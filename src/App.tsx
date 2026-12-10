@@ -2,7 +2,6 @@ import { embedAntiqueFont, waitForAntiqueFont } from "./antiqueFont";
 import { artworkBox, printPalette } from "./artwork";
 import { isHistoricTheme } from "./historicStyles";
 import { isPlateTheme } from "./PlateMap";
-import { isPrintLayout, layoutDetails } from "./printLayouts";
 import { setPrintResolution } from "./printResolution";
 import {
   maximumHeightScale,
@@ -60,7 +59,7 @@ export default function App() {
     format,
     template,
     cartouchePosition,
-    disabledDetails,
+    showHeaderRule,
     landscape,
     camera,
     orbiting,
@@ -90,8 +89,6 @@ export default function App() {
     size = landscape ? { ...stock, w: stock.h, h: stock.w } : stock;
   const orientation =
     size.w === size.h ? "Square" : size.w > size.h ? "Landscape" : "Portrait";
-  const detail =
-    !isPrintLayout(template) || !disabledDetails.includes(template);
   const box = artworkBox((600 * size.h) / size.w, template);
   // Convert sheet-space ink widths into the currently loaded geometry's units.
   // Increase separation gently at street level, where fewer roads share the sheet.
@@ -104,7 +101,11 @@ export default function App() {
     );
   const sketch = t.name === "Antique sketch";
   const raster = useRasterProof(
-    angled || sketch || isHistoricTheme(t.name) || isPlateTheme(t.name)
+    angled ||
+      sketch ||
+      t.finish ||
+      isHistoricTheme(t.name) ||
+      isPlateTheme(t.name)
       ? undefined
       : data,
     t,
@@ -408,21 +409,16 @@ export default function App() {
                 </button>
               </div>
             )}
-            {isPrintLayout(template) && (
+            {template === "Headpiece" && (
               <label className={styles.layoutDetail}>
                 <input
                   type="checkbox"
-                  checked={detail}
-                  onChange={({ currentTarget }) => {
-                    const enabled = currentTarget.checked;
-                    setField("disabledDetails", (current) =>
-                      enabled
-                        ? current.filter((name) => name !== template)
-                        : [...current, template],
-                    );
-                  }}
+                  checked={showHeaderRule}
+                  onChange={({ currentTarget }) =>
+                    setField("showHeaderRule", currentTarget.checked)
+                  }
                 />
-                {layoutDetails[template]}
+                Show header rule
               </label>
             )}
           </section>
@@ -600,7 +596,7 @@ export default function App() {
                 <Poster
                   template={template}
                   cartouchePosition={cartouchePosition}
-                  detail={detail}
+                  showHeaderRule={showHeaderRule}
                   box={box}
                   angled={angled}
                   relief={buildings.image}

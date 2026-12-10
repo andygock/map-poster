@@ -49,7 +49,7 @@ function PrintIcon({ layout }: { layout: Template }) {
           layout={layout}
           design={printDesign(layout, height)}
           height={height}
-          detail
+          showHeaderRule
           theme={{ ink: "#333", paper: "#fff" }}
           caption="Atlas"
           location="Street plan"
@@ -59,13 +59,7 @@ function PrintIcon({ layout }: { layout: Template }) {
       ) : (
         layout !== "Map only" && (
           <path
-            d={
-              layout === "Masthead"
-                ? "M38 40h220m-220 44h140"
-                : layout === "Editorial"
-                  ? "M38 700h230m-230 42h125"
-                  : "M175 744h250m-184 29h118"
-            }
+            d="M175 744h250m-184 29h118"
             fill="none"
             stroke="#333"
             strokeWidth="15"

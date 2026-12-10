@@ -10,7 +10,6 @@ import {
   minimumZoom,
 } from "./mapView";
 import { formats, themes } from "./palette";
-import { type PrintLayout, printLayouts } from "./printLayouts";
 import { maximumHeightScale, maximumReliefPitch } from "./reliefProjection";
 import {
   type Camera,
@@ -26,7 +25,7 @@ export type PosterConfig = {
   format: number;
   template: Template;
   cartouchePosition: CartouchePosition;
-  disabledDetails: PrintLayout[];
+  showHeaderRule: boolean;
   landscape: boolean;
   camera: Camera;
   orbiting: boolean;
@@ -48,7 +47,7 @@ export const defaultPoster: PosterConfig = {
   format: 0,
   template: "Cityline",
   cartouchePosition: centreCartouche,
-  disabledDetails: [],
+  showHeaderRule: true,
   landscape: false,
   camera: homeCamera,
   orbiting: true,
@@ -121,7 +120,7 @@ export function readPosterConfig(params: URLSearchParams): PosterConfig {
     ),
     template:
       templates.find((entry) => entry === template) ?? defaultPoster.template,
-    disabledDetails: printLayouts.filter((name) => plain?.includes(name)),
+    showHeaderRule: !plain?.includes("Headpiece"),
     landscape: params.get("landscape") === "1",
     camera: {
       bearing:
@@ -188,7 +187,7 @@ export function writePosterConfig(
         : formats[config.format].name,
     template:
       config.template === defaultPoster.template ? undefined : config.template,
-    plain: config.disabledDetails.join(",") || undefined,
+    plain: config.showHeaderRule ? undefined : "Headpiece",
     plaqueX:
       config.cartouchePosition.x === centreCartouche.x
         ? undefined

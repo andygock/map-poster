@@ -341,6 +341,7 @@ export function materials(theme: Theme) {
   return {
     land: figureGround ? theme.paper : theme.land,
     sketch: theme.name === "Antique sketch",
+    finish: theme.finish,
     roofLine: theme.wireInk ?? theme.ink,
     water: theme.water,
     parks: theme.parks,
@@ -678,9 +679,23 @@ function buildingSvg(
   const roofEdges = colours.sketch
     ? `<path d="${seams}" fill="${colours.roofLine}" opacity=".82"/>`
     : outline
-      ? `<path d="${seams}" fill="none" stroke="${colours.edge}" stroke-width=".55" stroke-linecap="round"/>`
+      ? roofSeams(seams, colours)
       : "";
   return `${sides}<path d="${roofs.join("")}" fill="${colours.roof}"/>${roofEdges}`;
+}
+
+function roofSeams(d: string, colours: Materials) {
+  const line = `<path d="${d}" fill="none" stroke-linecap="round"`;
+  switch (colours.finish) {
+    case "overprint":
+      return `${line} transform="translate(.8 .6)" stroke="${colours.water}" stroke-width=".9"/>${line} stroke="${colours.roofLine}" stroke-width=".75"/>`;
+    case "stitch":
+      return `${line} stroke="${colours.roofLine}" stroke-width=".7" stroke-dasharray="2 .95"/>`;
+    case "cut":
+      return `${line} stroke="${colours.roofLine}" stroke-width=".8"/>`;
+    default:
+      return `${line} stroke="${colours.edge}" stroke-width=".55"/>`;
+  }
 }
 
 function constructionSvg(

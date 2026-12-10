@@ -5,7 +5,6 @@ import {
   type MapBox,
   mainRoadWidth,
   minorRoadWidth,
-  printMargin,
   type Template,
 } from "./artwork";
 import antiquePaper from "./assets/antique-paper.png";
@@ -15,6 +14,7 @@ import { HistoricStreets, isHistoricTheme } from "./historicStyles";
 import type { City, MapGeometry } from "./maps";
 import { isPlateTheme, PlateMap, PlateReliefOverlay } from "./PlateMap";
 import { PrintLettering } from "./PrintLettering";
+import { PrintmakingMap } from "./PrintmakingMap";
 import type { Theme } from "./palette";
 import { isPrintLayout, printDesign } from "./printLayouts";
 import { SketchMap, SketchReliefOverlay } from "./SketchMap";
@@ -40,6 +40,7 @@ function Streets({
     return <PlateMap data={data} t={t} inkScale={inkScale} />;
   if (isHistoricTheme(t.name))
     return <HistoricStreets data={data} t={t} inkScale={inkScale} />;
+  if (t.finish) return <PrintmakingMap data={data} t={t} inkScale={inkScale} />;
   return (
     <g strokeLinejoin="round" strokeLinecap="round">
       <path d={data.parks} fill={t.parks} />
@@ -66,7 +67,7 @@ function Streets({
 type Props = {
   template: Template;
   cartouchePosition: CartouchePosition;
-  detail: boolean;
+  showHeaderRule: boolean;
   box: MapBox;
   raster?: string;
   inkScale: number;
@@ -90,7 +91,7 @@ export function Poster({
   box,
   template,
   cartouchePosition,
-  detail,
+  showHeaderRule,
   raster,
   inkScale,
   relief,
@@ -113,7 +114,6 @@ export function Poster({
     mapWidth = box.width,
     mapTop = box.y;
   const letteringScale = Math.min(1, height / 600);
-  const right = 600 / letteringScale - printMargin;
   const [lat, lon] = coordinates(centre);
   const design = isPrintLayout(template)
     ? printDesign(template, height, cartouchePosition)
@@ -128,9 +128,7 @@ export function Poster({
         .catch(() => {});
   }, [sketch, fontReady]);
   const serif = sketch ? antiqueFamily : "Georgia,serif";
-  const titleFamily = sketch ? antiqueFamily : "Baskerville, Georgia, serif";
   const measureSerif = sketch && !fontReady ? "Georgia,serif" : serif;
-  const measureTitle = sketch && !fontReady ? "Georgia,serif" : titleFamily;
   const [captionWidth, locationWidth] = useMemo(() => {
     const ctx = document.createElement("canvas").getContext("2d");
     if (!ctx)
@@ -143,16 +141,6 @@ export function Poster({
       Math.max(1, ctx.measureText(location).width) / 100,
     ];
   }, [caption, location, measureSerif]);
-  // Reserve the right-hand column for coordinates, even for wide or non-Latin titles.
-  const titleSize = useMemo(() => {
-    const ctx = document.createElement("canvas").getContext("2d");
-    if (!ctx) return 48;
-    ctx.font = `76px ${measureTitle}`;
-    return Math.min(
-      76,
-      (76 * 397) / Math.max(1, ctx.measureText(caption).width),
-    );
-  }, [caption, measureTitle]);
   return (
     <svg
       ref={svgRef}
@@ -171,20 +159,6 @@ export function Poster({
           terrainScale > 0 &&
           ` Terrain scale ${terrainScale}×. ${terrainCredits}`}
       </metadata>
-      <defs>
-        <linearGradient
-          id="paper-transition"
-          x1="0"
-          y1="0"
-          x2="0"
-          y2="1"
-          gradientUnits="objectBoundingBox"
-        >
-          <stop offset="0" stopColor={t.paper} stopOpacity="0" />
-          <stop offset=".55" stopColor={t.paper} stopOpacity=".46" />
-          <stop offset=".97" stopColor={t.paper} />
-        </linearGradient>
-      </defs>
       <rect width="600" height={height} fill={t.paper} />
       <g>
         <rect
@@ -266,75 +240,13 @@ export function Poster({
           layout={template}
           design={design}
           height={height}
-          detail={detail}
+          showHeaderRule={showHeaderRule}
           theme={t}
           caption={caption}
           location={location}
           captionWidth={captionWidth}
           locationWidth={locationWidth}
         />
-      )}
-      {template === "Editorial" && (
-        <>
-          {" "}
-          <rect
-            x="0"
-            y={mapHeight - 108 * letteringScale}
-            width="600"
-            height={108 * letteringScale + 1}
-            fill="url(#paper-transition)"
-          />
-          <g
-            fill={t.ink}
-            transform={`translate(0 ${height * (1 - letteringScale)}) scale(${letteringScale})`}
-          >
-            <text
-              x={printMargin}
-              y={height - 139}
-              fontFamily={serif}
-              fontSize="11.2"
-              letterSpacing="2.8"
-            >
-              {city.country.toLocaleUpperCase()}
-            </text>
-            <text
-              x={printMargin - 2}
-              y={height - 62}
-              fontFamily={titleFamily}
-              fontSize={titleSize}
-              letterSpacing="-.045em"
-            >
-              {caption}
-            </text>
-            <g
-              fontFamily={sketch ? antiqueFamily : "monospace"}
-              fontSize="8.6"
-              letterSpacing="1.25"
-              textAnchor="end"
-            >
-              <text x={right} y={height - 76}>
-                {lat}
-              </text>
-              <text x={right} y={height - 62}>
-                {lon}
-              </text>
-            </g>
-            <path
-              d={`M${printMargin} ${height - 45}H${right}`}
-              stroke={t.ink}
-              strokeWidth=".7"
-            />
-            <text
-              x={printMargin}
-              y={height - 27}
-              fontFamily={serif}
-              fontSize="8.4"
-              fontStyle="italic"
-            >
-              {angled ? "Architectural relief" : "Street plan"}
-            </text>
-          </g>
-        </>
       )}
       {template === "Cityline" && (
         <g
@@ -362,46 +274,6 @@ export function Poster({
           >
             {city.country.toLocaleUpperCase()}
           </text>
-        </g>
-      )}
-      {template === "Masthead" && (
-        <g fill={t.ink} transform={`scale(${letteringScale})`}>
-          <text
-            x={printMargin}
-            y="34"
-            fontFamily={serif}
-            letterSpacing="2.6"
-            fontSize="10.5"
-          >
-            {city.country.toLocaleUpperCase()}
-          </text>
-          <text
-            x={printMargin - 2}
-            y="107"
-            fontFamily={serif}
-            fontSize={titleSize}
-            letterSpacing="-.04em"
-          >
-            {caption}
-          </text>
-          <g
-            textAnchor="end"
-            fontFamily={sketch ? antiqueFamily : "monospace"}
-            fontSize="9"
-            letterSpacing="1"
-          >
-            <text x={right} y="91">
-              {lat}
-            </text>
-            <text x={right} y="107">
-              {lon}
-            </text>
-          </g>
-          <path
-            d={`M${printMargin} 126H${right}`}
-            stroke={t.ink}
-            strokeWidth=".65"
-          />
         </g>
       )}
       {sketch && (
