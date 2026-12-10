@@ -54,7 +54,7 @@ function PrintIcon({ layout }: { layout: Template }) {
           layout={layout}
           design={printDesign(layout, height)}
           height={height}
-          showHeaderRule
+          showHeaderRule={false}
           theme={theme}
           caption={uppercase ? "PARIS" : "Paris"}
           location={uppercase ? "STREET PLAN" : "Street plan"}

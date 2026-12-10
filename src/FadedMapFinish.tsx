@@ -15,6 +15,10 @@ export function FadedMapFinish({
   const s = Math.min(1, height / 600);
   const gap = 7 * s;
   const { x, y, width } = box;
+  const fadeHeight = 0.26 * box.height;
+  // Opaque paper straddles the map edge to cover antialiased pixels there.
+  const overlap = 3 * s;
+  const paperOffset = (fadeHeight - overlap) / (fadeHeight + overlap);
   // Extend the rules around the caption while fading only the foot of the map.
   return (
     <g>
@@ -23,7 +27,7 @@ export function FadedMapFinish({
           <stop offset="0" stopColor={theme.paper} stopOpacity="0" />
           <stop offset="0.38" stopColor={theme.paper} stopOpacity="0.16" />
           <stop offset="0.7" stopColor={theme.paper} stopOpacity="0.72" />
-          <stop offset="1" stopColor={theme.paper} />
+          <stop offset={paperOffset} stopColor={theme.paper} />
         </linearGradient>
       </defs>
       <rect
@@ -31,7 +35,7 @@ export function FadedMapFinish({
         x={x}
         y={y + 0.74 * box.height}
         width={width}
-        height={0.26 * box.height}
+        height={fadeHeight + overlap}
         fill={`url(#${fade})`}
       />
       <g fill="none" stroke={theme.ink}>

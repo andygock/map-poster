@@ -23,6 +23,7 @@ export function printDesign(
   name: PrintLayout,
   h: number,
   position = centreCartouche,
+  showCoordinates = true,
 ): { box: MapBox; lettering: Lettering } {
   const s = Math.min(1, h / 600);
   switch (name) {
@@ -47,12 +48,14 @@ export function printDesign(
       };
     case "Fade": {
       const inset = 27 * s;
+      // Extend the map fade up to the title when there is no coordinate line.
+      const captionReserve = (showCoordinates ? 175 : 147) * s;
       return {
         box: {
           x: inset,
           y: inset,
           width: 600 - 2 * inset,
-          height: h - 175 * s,
+          height: h - captionReserve,
         },
         lettering: {
           x: 300,

@@ -71,6 +71,9 @@ export function PrintLettering({
   const { ink, paper } = theme;
   if (layout === "Plaque") {
     const lineWidth = l.width - 24 * s;
+    // Collapse the coordinate row while keeping the plaque's bottom inset.
+    const removedRow = coordinates ? 0 : 24 * s;
+    const titleY = l.y + removedRow;
     const titleWidth =
       captionWidth + plaqueTitleTracking * Array.from(caption).length;
     const subtitleWidth =
@@ -79,14 +82,14 @@ export function PrintLettering({
       <g fill={ink} fontFamily={plaqueFamily} textAnchor="middle">
         <rect
           x={l.x - l.width / 2}
-          y={l.y - 34 * s}
+          y={titleY - 34 * s}
           width={l.width}
-          height={100 * s}
+          height={100 * s - removedRow}
           fill={paper}
         />
         <text
           x={l.x}
-          y={l.y}
+          y={titleY}
           fontSize={Math.min(l.size, lineWidth / titleWidth)}
           fontWeight="700"
           letterSpacing={`${plaqueTitleTracking}em`}
@@ -95,7 +98,7 @@ export function PrintLettering({
         </text>
         <text
           x={l.x}
-          y={l.y + 26 * s}
+          y={titleY + 26 * s}
           fontSize={Math.min(12 * s, lineWidth / subtitleWidth)}
           letterSpacing={`${plaqueLocationTracking}em`}
         >

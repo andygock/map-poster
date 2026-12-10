@@ -49,7 +49,7 @@ export const defaultPoster: PosterConfig = {
   format: 0,
   template: "Cityline",
   cartouchePosition: centreCartouche,
-  showHeaderRule: true,
+  showHeaderRule: false,
   showMapBorder: false,
   showCoordinates: true,
   landscape: false,
@@ -101,7 +101,6 @@ export function readPosterConfig(params: URLSearchParams): PosterConfig {
     name === "Spine" ? "Headpiece" : name;
   const gallery = params.get("template") === "Gallery";
   const template = gallery ? "Cityline" : restoreLayout(params.get("template"));
-  const plain = params.get("plain")?.split(",").map(restoreLayout);
   const { originY, unit } = mapProjection(city);
   const y = readNumber(
     params,
@@ -125,7 +124,7 @@ export function readPosterConfig(params: URLSearchParams): PosterConfig {
     ),
     template:
       templates.find((entry) => entry === template) ?? defaultPoster.template,
-    showHeaderRule: !plain?.includes("Headpiece"),
+    showHeaderRule: params.get("headerRule") === "1",
     showMapBorder: gallery || params.get("border") === "1",
     showCoordinates: params.get("coordinates") !== "0",
     landscape: params.get("landscape") === "1",
@@ -173,6 +172,7 @@ export function writePosterConfig(
   config: PosterConfig,
 ): URLSearchParams {
   const next = new URLSearchParams(params);
+  next.delete("plain");
   const { city, camera, view } = config;
   // Bundled locations need only an ID. Links for searched places carry enough
   // information to restore the same location without another search.
@@ -194,7 +194,7 @@ export function writePosterConfig(
         : formats[config.format].name,
     template:
       config.template === defaultPoster.template ? undefined : config.template,
-    plain: config.showHeaderRule ? undefined : "Headpiece",
+    headerRule: config.showHeaderRule ? 1 : undefined,
     border: config.showMapBorder ? 1 : undefined,
     coordinates: config.showCoordinates ? undefined : 0,
     plaqueX:

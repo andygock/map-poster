@@ -33,8 +33,10 @@ export function artworkBox(
   height: number,
   template: Template,
   showMapBorder = false,
+  showCoordinates = true,
 ): MapBox {
-  if (isPrintLayout(template)) return printDesign(template, height).box;
+  if (isPrintLayout(template))
+    return printDesign(template, height, undefined, showCoordinates).box;
   const s = Math.min(1, height / 600);
   const inset = showMapBorder ? 46 * s : 0;
   // The framed Cityline uses the former Gallery crop, with a caption area below.

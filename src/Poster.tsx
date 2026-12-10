@@ -132,7 +132,7 @@ export function Poster({
   const faded = template === "Fade";
   const [lat, lon] = coordinates(centre, plaque);
   const design = isPrintLayout(template)
-    ? printDesign(template, height, cartouchePosition)
+    ? printDesign(template, height, cartouchePosition, showCoordinates)
     : undefined;
   const title = faded || plaque ? caption.toLocaleUpperCase() : caption;
   const location = plaque

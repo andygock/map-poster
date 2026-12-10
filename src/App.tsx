@@ -148,7 +148,12 @@ export default function App() {
     size.w === size.h ? "Square" : size.w > size.h ? "Landscape" : "Portrait";
   const mapBorderAvailable = supportsMapBorder(template);
   const mapBorder = mapBorderAvailable && showMapBorder;
-  const box = artworkBox((600 * size.h) / size.w, template, mapBorder);
+  const box = artworkBox(
+    (600 * size.h) / size.w,
+    template,
+    mapBorder,
+    showCoordinates,
+  );
   // Convert sheet-space ink widths into the currently loaded geometry's units.
   // Increase separation gently at street level, where fewer roads share the sheet.
   const closeDetail = Math.max(1, zoom ** 0.24);
