@@ -1,4 +1,5 @@
 import { artworkBox, type Template, templates } from "./artwork";
+import { FadedMapFinish } from "./FadedMapFinish";
 import { PrintLettering } from "./PrintLettering";
 import { isPrintLayout, printDesign } from "./printLayouts";
 import styles from "./studio.module.css";
@@ -7,6 +8,8 @@ function PrintIcon({ layout }: { layout: Template }) {
   const height = 792;
   const box = artworkBox(height, layout);
   const pattern = `swatch-${layout.replaceAll(" ", "-")}`;
+  const theme = { ink: "#333", paper: "#fff" };
+  const faded = layout === "Fade";
   return (
     <svg
       className={styles.templateIcon}
@@ -44,15 +47,17 @@ function PrintIcon({ layout }: { layout: Template }) {
         height={box.height}
         fill={`url(#${pattern})`}
       />
+      {faded && <FadedMapFinish box={box} height={height} theme={theme} />}
       {isPrintLayout(layout) ? (
         <PrintLettering
           layout={layout}
           design={printDesign(layout, height)}
           height={height}
           showHeaderRule
-          theme={{ ink: "#333", paper: "#fff" }}
-          caption="Atlas"
-          location="Street plan"
+          theme={theme}
+          caption={faded ? "ATLAS" : "Atlas"}
+          location={faded ? "STREET PLAN" : "Street plan"}
+          coordinates={faded ? "48.8566° N / 2.3522° E" : undefined}
           captionWidth={2.5}
           locationWidth={5}
         />

@@ -1,0 +1,55 @@
+import { useId } from "react";
+import type { Theme } from "./palette";
+import type { MapBox } from "./printLayouts";
+
+export function FadedMapFinish({
+  box,
+  height,
+  theme,
+}: {
+  box: MapBox;
+  height: number;
+  theme: Pick<Theme, "ink" | "paper">;
+}) {
+  const fade = useId();
+  const s = Math.min(1, height / 600);
+  const gap = 7 * s;
+  const { x, y, width } = box;
+  // Extend the rules around the caption while fading only the foot of the map.
+  return (
+    <g>
+      <defs>
+        <linearGradient id={fade} x2="0" y2="1">
+          <stop offset="0" stopColor={theme.paper} stopOpacity="0" />
+          <stop offset="0.38" stopColor={theme.paper} stopOpacity="0.16" />
+          <stop offset="0.7" stopColor={theme.paper} stopOpacity="0.72" />
+          <stop offset="1" stopColor={theme.paper} />
+        </linearGradient>
+      </defs>
+      <rect
+        data-pdf-fade={fade}
+        x={x}
+        y={y + 0.74 * box.height}
+        width={width}
+        height={0.26 * box.height}
+        fill={`url(#${fade})`}
+      />
+      <g fill="none" stroke={theme.ink}>
+        <rect
+          x={x - gap}
+          y={y - gap}
+          width={width + 2 * gap}
+          height={height - 2 * (y - gap)}
+          strokeWidth={3.2 * s}
+        />
+        <rect
+          x={x}
+          y={y}
+          width={width}
+          height={height - 2 * y}
+          strokeWidth={1.6 * s}
+        />
+      </g>
+    </g>
+  );
+}

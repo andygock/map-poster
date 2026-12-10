@@ -61,6 +61,7 @@ export default function App() {
     cartouchePosition,
     showHeaderRule,
     showMapBorder,
+    showCoordinates,
     landscape,
     camera,
     orbiting,
@@ -436,6 +437,18 @@ export default function App() {
                 Show header rule
               </label>
             )}
+            {template === "Fade" && (
+              <label className={styles.layoutDetail}>
+                <input
+                  type="checkbox"
+                  checked={showCoordinates}
+                  onChange={({ currentTarget }) =>
+                    setField("showCoordinates", currentTarget.checked)
+                  }
+                />
+                Show coordinates
+              </label>
+            )}
           </section>
           <section>
             <h2>
@@ -613,6 +626,7 @@ export default function App() {
                   cartouchePosition={cartouchePosition}
                   showHeaderRule={showHeaderRule}
                   showMapBorder={mapBorder}
+                  showCoordinates={showCoordinates}
                   box={box}
                   angled={angled}
                   relief={buildings.image}

@@ -27,6 +27,7 @@ export type PosterConfig = {
   cartouchePosition: CartouchePosition;
   showHeaderRule: boolean;
   showMapBorder: boolean;
+  showCoordinates: boolean;
   landscape: boolean;
   camera: Camera;
   orbiting: boolean;
@@ -50,6 +51,7 @@ export const defaultPoster: PosterConfig = {
   cartouchePosition: centreCartouche,
   showHeaderRule: true,
   showMapBorder: false,
+  showCoordinates: true,
   landscape: false,
   camera: homeCamera,
   orbiting: true,
@@ -125,6 +127,7 @@ export function readPosterConfig(params: URLSearchParams): PosterConfig {
       templates.find((entry) => entry === template) ?? defaultPoster.template,
     showHeaderRule: !plain?.includes("Headpiece"),
     showMapBorder: gallery || params.get("border") === "1",
+    showCoordinates: params.get("coordinates") !== "0",
     landscape: params.get("landscape") === "1",
     camera: {
       bearing:
@@ -193,6 +196,7 @@ export function writePosterConfig(
       config.template === defaultPoster.template ? undefined : config.template,
     plain: config.showHeaderRule ? undefined : "Headpiece",
     border: config.showMapBorder ? 1 : undefined,
+    coordinates: config.showCoordinates ? undefined : 0,
     plaqueX:
       config.cartouchePosition.x === centreCartouche.x
         ? undefined

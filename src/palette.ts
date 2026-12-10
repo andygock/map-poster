@@ -260,6 +260,16 @@ export const themes = [
     footprint: "#d98257",
     wireInk: "#fff2d2",
   },
+  {
+    name: "Parchment",
+    land: "#ded1af",
+    minor: "#827960",
+    main: "#40382a",
+    water: "#c9b691",
+    parks: "#c3c1a1",
+    ink: "#2f261a",
+    paper: "#e1cca0",
+  },
 ];
 export type Theme = (typeof themes)[number];
 export const formats = [

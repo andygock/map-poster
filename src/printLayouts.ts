@@ -1,6 +1,6 @@
 import { cartoucheCentre, centreCartouche } from "./cartouchePosition";
 
-export const printLayouts = ["Headpiece", "Cartouche"] as const;
+export const printLayouts = ["Headpiece", "Cartouche", "Fade"] as const;
 export type PrintLayout = (typeof printLayouts)[number];
 export function isPrintLayout(name: string): name is PrintLayout {
   return printLayouts.some((layout) => layout === name);
@@ -40,5 +40,22 @@ export function printDesign(
           size: 43 * s,
         },
       };
+    case "Fade": {
+      const inset = 27 * s;
+      return {
+        box: {
+          x: inset,
+          y: inset,
+          width: 600 - 2 * inset,
+          height: h - 175 * s,
+        },
+        lettering: {
+          x: 300,
+          y: h - 91 * s,
+          width: 600 - 112 * s,
+          size: 39 * s,
+        },
+      };
+    }
   }
 }

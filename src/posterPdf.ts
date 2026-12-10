@@ -25,17 +25,20 @@ export async function posterPdf(
   size: { w: number; h: number },
   antique: boolean,
 ) {
-  const fade = printable.querySelector('rect[fill="url(#relief-atmosphere)"]');
-  if (fade) {
-    // svg2pdf averages gradient stop opacity. A narrow alpha strip preserves
-    // the distant haze over vector relief at every print size.
+  // svg2pdf averages gradient stop opacity. Narrow alpha strips preserve the
+  // poster fade and distant haze while keeping the underlying map in vectors.
+  for (const fade of printable.querySelectorAll<SVGRectElement>(
+    "rect[data-pdf-fade]",
+  )) {
+    const definition = printable.getElementById(fade.dataset.pdfFade ?? "");
+    if (!definition) continue;
     const canvas = document.createElement("canvas");
     canvas.width = 1;
     canvas.height = 256;
     const ctx = canvas.getContext("2d");
-    if (!ctx) throw new Error("Unable to render the relief atmosphere");
+    if (!ctx) throw new Error("Unable to render the poster fade");
     const gradient = ctx.createLinearGradient(0, 0, 0, canvas.height);
-    for (const stop of printable.querySelectorAll("#relief-atmosphere stop")) {
+    for (const stop of definition.querySelectorAll("stop")) {
       const alpha = Number(stop.getAttribute("stop-opacity") ?? 1);
       const colour = stop.getAttribute("stop-color");
       gradient.addColorStop(

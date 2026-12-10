@@ -1002,7 +1002,7 @@ export async function buildRelief(
           `<stop offset="${y}" stop-color="${sky ? options.theme.ink : options.theme.paper}" stop-opacity="${opacity}"/>`,
       )
       .join("");
-    const atmosphere = `<defs><linearGradient id="relief-atmosphere" x2="0" y2="1">${stops}</linearGradient></defs><rect width="${width}" height="${frame.height}" fill="url(#relief-atmosphere)"/>`;
+    const atmosphere = `<defs><linearGradient id="relief-atmosphere" x2="0" y2="1">${stops}</linearGradient></defs><rect data-pdf-fade="relief-atmosphere" width="${width}" height="${frame.height}" fill="url(#relief-atmosphere)"/>`;
     surface =
       `<rect width="${width}" height="${frame.height}" fill="${options.theme.paper}"/>` +
       strip(

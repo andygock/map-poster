@@ -9,6 +9,7 @@ import {
 } from "./artwork";
 import antiquePaper from "./assets/antique-paper.png";
 import type { CartouchePosition } from "./cartouchePosition";
+import { FadedMapFinish } from "./FadedMapFinish";
 import { GroundPreview } from "./GroundPreview";
 import { HistoricStreets, isHistoricTheme } from "./historicStyles";
 import type { City, MapGeometry } from "./maps";
@@ -69,6 +70,7 @@ type Props = {
   cartouchePosition: CartouchePosition;
   showHeaderRule: boolean;
   showMapBorder: boolean;
+  showCoordinates: boolean;
   box: MapBox;
   raster?: string;
   inkScale: number;
@@ -94,6 +96,7 @@ export function Poster({
   cartouchePosition,
   showHeaderRule,
   showMapBorder,
+  showCoordinates,
   raster,
   inkScale,
   relief,
@@ -122,7 +125,11 @@ export function Poster({
   const design = isPrintLayout(template)
     ? printDesign(template, height, cartouchePosition)
     : undefined;
-  const location = [city.country, lat, lon].filter(Boolean).join("  ·  ");
+  const faded = template === "Fade";
+  const title = faded ? caption.toLocaleUpperCase() : caption;
+  const location = faded
+    ? (city.region || city.country).toLocaleUpperCase()
+    : [city.country, lat, lon].filter(Boolean).join("  ·  ");
   const sketch = t.name === "Antique sketch";
   const [fontReady, setFontReady] = useState(false);
   useEffect(() => {
@@ -135,16 +142,15 @@ export function Poster({
   const measureSerif = sketch && !fontReady ? "Georgia,serif" : serif;
   const [captionWidth, locationWidth] = useMemo(() => {
     const ctx = document.createElement("canvas").getContext("2d");
-    if (!ctx)
-      return [Math.max(1, caption.length), Math.max(1, location.length)];
+    if (!ctx) return [Math.max(1, title.length), Math.max(1, location.length)];
     ctx.font = `italic 100px ${measureSerif}`;
-    const italic = ctx.measureText(caption).width;
+    const italic = faded ? 0 : ctx.measureText(title).width;
     ctx.font = `100px ${measureSerif}`;
     return [
-      Math.max(1, italic, ctx.measureText(caption).width) / 100,
+      Math.max(1, italic, ctx.measureText(title).width) / 100,
       Math.max(1, ctx.measureText(location).width) / 100,
     ];
-  }, [caption, location, measureSerif]);
+  }, [title, location, measureSerif, faded]);
   return (
     <svg
       ref={svgRef}
@@ -238,6 +244,7 @@ export function Poster({
           </svg>
         )}
       </g>
+      {faded && <FadedMapFinish box={box} height={height} theme={t} />}
       {showMapBorder && (
         <g fill="none" stroke={t.ink}>
           <rect
@@ -264,8 +271,9 @@ export function Poster({
           height={height}
           showHeaderRule={showHeaderRule}
           theme={t}
-          caption={caption}
+          caption={title}
           location={location}
+          coordinates={faded && showCoordinates ? `${lat} / ${lon}` : undefined}
           captionWidth={captionWidth}
           locationWidth={locationWidth}
         />
@@ -298,7 +306,7 @@ export function Poster({
           </text>
         </g>
       )}
-      {sketch && (
+      {(sketch || t.name === "Parchment") && (
         <image
           data-paper-texture=""
           href={antiquePaper}

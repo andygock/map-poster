@@ -2,6 +2,9 @@ import { cartouchePath, cartoucheScale } from "./cartouchePosition";
 import type { Theme } from "./palette";
 import type { PrintLayout, printDesign } from "./printLayouts";
 
+const fadeTitleTracking = 0.16;
+const fadeLocationTracking = 0.22;
+
 type Props = {
   fontFamily?: string;
   layout: PrintLayout;
@@ -11,6 +14,7 @@ type Props = {
   theme: Pick<Theme, "ink" | "paper">;
   caption: string;
   location: string;
+  coordinates?: string;
   captionWidth: number;
   locationWidth: number;
 };
@@ -55,12 +59,49 @@ export function PrintLettering({
   theme,
   caption,
   location,
+  coordinates,
   captionWidth,
   locationWidth,
 }: Props) {
   const { box, lettering: l } = design;
   const s = Math.min(1, height / 600);
   const { ink, paper } = theme;
+  if (layout === "Fade") {
+    const titleWidth =
+      captionWidth + fadeTitleTracking * Array.from(caption).length;
+    const subtitleWidth =
+      locationWidth + fadeLocationTracking * Array.from(location).length;
+    return (
+      <g fill={ink} fontFamily={fontFamily} textAnchor="middle">
+        {coordinates && (
+          <text
+            x={l.x}
+            y={l.y - 44 * s}
+            fontSize={13 * s}
+            letterSpacing={`${fadeLocationTracking}em`}
+          >
+            {coordinates}
+          </text>
+        )}
+        <text
+          x={l.x}
+          y={l.y}
+          fontSize={Math.min(l.size, l.width / titleWidth)}
+          letterSpacing={`${fadeTitleTracking}em`}
+        >
+          {caption}
+        </text>
+        <text
+          x={l.x}
+          y={l.y + 27 * s}
+          fontSize={Math.min(13 * s, l.width / subtitleWidth)}
+          letterSpacing={`${fadeLocationTracking}em`}
+        >
+          {location}
+        </text>
+      </g>
+    );
+  }
   return (
     <g fill={ink} fontFamily={fontFamily}>
       {layout === "Headpiece" && showHeaderRule && (
