@@ -465,11 +465,6 @@ export default function App() {
           <img src={`${import.meta.env.BASE_URL}map-poster.svg`} alt="" />
           Map-Poster
         </div>
-        <section className={styles.headerMapInfo} aria-label="Map information">
-          <span>Zoom {mapZoom}</span>
-          <span>Ground width {groundWidthLabel}</span>
-          <span>{coordinates(frame.centre).join(", ")}</span>
-        </section>
         <div className={styles.headerActions}>
           {roadFrame &&
             !roadCachePending &&
@@ -965,6 +960,11 @@ export default function App() {
               </button>
             </div>
           </div>
+          <section className={styles.mapInfo} aria-label="Map information">
+            <span>Zoom {mapZoom}</span>
+            <span>Ground width {groundWidthLabel}</span>
+            <span>{coordinates(frame.centre).join(", ")}</span>
+          </section>
         </div>
       </main>
       <ActivityStatus />
