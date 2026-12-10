@@ -41,6 +41,7 @@ import {
   useState,
 } from "react";
 import { ActivityStatus, startActivity } from "./ActivityStatus";
+import { CacheManager } from "./CacheManager";
 import { CartoucheHandle } from "./CartoucheHandle";
 import { CityPicker } from "./CityPicker";
 import { centreCartouche } from "./cartouchePosition";
@@ -48,11 +49,13 @@ import { assetDataUrl } from "./exportAsset";
 import { MapGestures } from "./MapGestures";
 import { loadDetailedRoads, mapWidthMetres } from "./maps";
 import {
+  groundCircumference,
   homeView,
   type MapView,
   maximumZoom,
   minimumZoom,
   printRoadFrame,
+  viewportZoomLevel,
 } from "./mapView";
 import { coordinates, Poster } from "./Poster";
 import { formats, themes } from "./palette";
@@ -62,6 +65,10 @@ import { TemplatePicker } from "./TemplatePicker";
 import { useMapFrame } from "./useMapFrame";
 import { usePosterConfig } from "./usePosterConfig";
 import { useRasterProof } from "./useRasterProof";
+
+const groundDistance = new Intl.NumberFormat("en-AU", {
+  maximumFractionDigits: 2,
+});
 
 export default function App() {
   const [dragging, setDragging] = useState(false);
@@ -106,6 +113,19 @@ export default function App() {
   const [highResolution, setHighResolution] = useState(false);
   const svgRef = useRef<SVGSVGElement>(null),
     dialog = useRef<HTMLDialogElement>(null);
+  const paper = useRef<HTMLDivElement>(null);
+  const [paperWidth, setPaperWidth] = useState(0);
+  const showPoster = !!data || angled;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the paper mounts when the preview becomes visible.
+  useEffect(() => {
+    const preview = paper.current;
+    if (!preview) return;
+    const observer = new ResizeObserver(([entry]) =>
+      setPaperWidth(entry.contentRect.width),
+    );
+    observer.observe(preview);
+    return () => observer.disconnect();
+  }, [showPoster]);
   const t = printPalette(themes[theme], template),
     stock = formats[format],
     size = landscape ? { ...stock, w: stock.h, h: stock.w } : stock;
@@ -136,10 +156,26 @@ export default function App() {
     inkScale,
   );
   const aspect = box.width / box.height;
-  const roadFrame =
-    !angled && zoom < homeView.zoom
-      ? printRoadFrame(city, view, frame.mapRect, aspect)
-      : undefined;
+  const flatViewport = angled
+    ? undefined
+    : printRoadFrame(city, view, frame.mapRect, aspect);
+  const groundWidth = flatViewport
+    ? (flatViewport.right - flatViewport.left) *
+      groundCircumference(frame.centre.lat)
+    : reliefWidth;
+  const mapZoom =
+    paperWidth > 0
+      ? viewportZoomLevel(
+          (paperWidth * box.width) / 600,
+          groundWidth,
+          frame.centre.lat,
+        ).toFixed(1)
+      : "—";
+  const groundWidthLabel =
+    groundWidth < 1000
+      ? `${groundDistance.format(Math.round(groundWidth))} m`
+      : `${groundDistance.format(groundWidth / 1000)} km`;
+  const roadFrame = zoom < homeView.zoom ? flatViewport : undefined;
   const roadKey = roadFrame ? JSON.stringify(roadFrame) : "";
   // biome-ignore lint/correctness/useExhaustiveDependencies: changing the print area invalidates an in-flight road request.
   useEffect(() => () => roadRequest.current?.abort(), [roadKey]);
@@ -363,7 +399,11 @@ export default function App() {
           <img src="/atlas.svg" alt="" />
           Atlas Press
         </div>
-        <span className={styles.brandSub}>Map poster studio</span>
+        <section className={styles.headerMapInfo} aria-label="Map information">
+          <span>Zoom {mapZoom}</span>
+          <span>Ground width {groundWidthLabel}</span>
+          <span>{coordinates(frame.centre).join(", ")}</span>
+        </section>
         <div className={styles.headerActions}>
           {roadFrame &&
             (detailedRoads ? (
@@ -380,6 +420,7 @@ export default function App() {
                 {fetchingRoads ? "Fetching high detail…" : "Fetch high detail"}
               </button>
             ))}
+          <CacheManager />
           <button
             type="button"
             className={styles.export}
@@ -715,9 +756,10 @@ export default function App() {
             </span>
           </div>
           <div className={styles.stage}>
-            {data || angled ? (
+            {showPoster ? (
               <div
                 className={styles.paper}
+                ref={paper}
                 style={{
                   aspectRatio: `${size.w}/${size.h}`,
                   width: `min(100%, var(--height) * ${size.w / size.h})`,

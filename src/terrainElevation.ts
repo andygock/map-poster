@@ -1,3 +1,4 @@
+import { loadCachedTile } from "./tileCache";
 import type { TilePosition } from "./tileSource";
 
 export type TerrainElevation = (worldX: number, worldY: number) => number;
@@ -58,13 +59,29 @@ async function loadTile(key: string, signal: AbortSignal) {
     return cached;
   }
 
-  const response = await fetch(`${endpoint}/${key}.png`, {
-    signal: AbortSignal.any([signal, AbortSignal.timeout(12_000)]),
-  });
-  if (!response.ok)
-    throw new Error(`Terrain tile request failed (${response.status}).`);
+  const elevations = await loadCachedTile(
+    "terrain",
+    key,
+    async () => {
+      const response = await fetch(`${endpoint}/${key}.png`, {
+        signal: AbortSignal.any([signal, AbortSignal.timeout(12_000)]),
+      });
+      if (!response.ok)
+        throw new Error(`Terrain tile request failed (${response.status}).`);
+      return response.blob();
+    },
+    (blob) => decodeTerrainTile(blob, signal),
+    signal,
+  );
+  if (cache.size >= cacheSize) {
+    const oldest = cache.keys().next().value;
+    if (oldest !== undefined) cache.delete(oldest);
+  }
+  cache.set(key, elevations);
+  return elevations;
+}
 
-  const blob = await response.blob();
+async function decodeTerrainTile(blob: Blob, signal: AbortSignal) {
   signal.throwIfAborted();
   const bitmap = await createImageBitmap(blob, {
     colorSpaceConversion: "none",
@@ -90,11 +107,6 @@ async function loadTile(key: string, signal: AbortSignal) {
       elevations[i] =
         data[offset] * 256 + data[offset + 1] + data[offset + 2] / 256 - 32768;
     }
-    if (cache.size >= cacheSize) {
-      const oldest = cache.keys().next().value;
-      if (oldest !== undefined) cache.delete(oldest);
-    }
-    cache.set(key, elevations);
     return elevations;
   } finally {
     bitmap.close();

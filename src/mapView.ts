@@ -7,6 +7,21 @@ export const homeView = { x: 0, y: 0, zoom: 1 };
 export type MapView = typeof homeView;
 export type MapRect = { x: number; y: number; width: number; height: number };
 
+export function groundCircumference(latitude: number) {
+  return circumference * Math.cos((latitude * Math.PI) / 180);
+}
+
+export function viewportZoomLevel(
+  viewportPixels: number,
+  groundWidth: number,
+  latitude: number,
+) {
+  // At zoom zero the projected world is 256 CSS pixels wide.
+  return Math.log2(
+    (viewportPixels * groundCircumference(latitude)) / (256 * groundWidth),
+  );
+}
+
 /** Camera offsets use the same Mercator units as the original 1000-wide city map. */
 export function mapProjection(city: City) {
   const baseWidth = mapWidthMetres(city);

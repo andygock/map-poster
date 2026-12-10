@@ -1,0 +1,170 @@
+export const tileCacheSections = {
+  vector: "Maps and buildings",
+  terrain: "Terrain elevation",
+} as const;
+
+export type TileCacheSection = keyof typeof tileCacheSections;
+
+export interface CachedTile {
+  id: string;
+  section: TileCacheSection;
+  coordinates: string;
+  bytes: number;
+  savedAt: number;
+}
+
+let connection: Promise<IDBDatabase> | undefined;
+
+function openCache() {
+  connection ??= new Promise<IDBDatabase>((resolve, reject) => {
+    const request = indexedDB.open("atlas-press-tiles", 1);
+    request.onupgradeneeded = () => {
+      const db = request.result;
+      db.createObjectStore("tiles", { keyPath: "id" }).createIndex(
+        "section",
+        "section",
+      );
+      db.createObjectStore("payloads");
+      db.createObjectStore("revisions");
+    };
+    request.onerror = () => reject(request.error);
+    request.onsuccess = () => {
+      const db = request.result;
+      db.onversionchange = () => {
+        db.close();
+        connection = undefined;
+      };
+      db.onclose = () => {
+        connection = undefined;
+      };
+      resolve(db);
+    };
+  }).catch((error) => {
+    connection = undefined;
+    throw error;
+  });
+  return connection;
+}
+
+function resultOf<T>(request: IDBRequest<T>) {
+  return new Promise<T>((resolve, reject) => {
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+function committed(transaction: IDBTransaction) {
+  return new Promise<void>((resolve, reject) => {
+    transaction.oncomplete = () => resolve();
+    transaction.onabort = () => reject(transaction.error);
+  });
+}
+
+export async function listCachedTiles(): Promise<CachedTile[]> {
+  const db = await openCache();
+  // The manager can browse and total the cache without reading tile bodies.
+  return resultOf(db.transaction("tiles").objectStore("tiles").getAll());
+}
+
+export async function clearCachedTiles(
+  section?: TileCacheSection,
+  id?: string,
+) {
+  const db = await openCache();
+  const transaction = db.transaction(
+    ["tiles", "payloads", "revisions"],
+    "readwrite",
+  );
+  const done = committed(transaction);
+  const tiles = transaction.objectStore("tiles");
+  const payloads = transaction.objectStore("payloads");
+  const revisions = transaction.objectStore("revisions");
+  const remove = (key: IDBValidKey) => {
+    tiles.delete(key);
+    payloads.delete(key);
+  };
+
+  if (!section) {
+    tiles.clear();
+    payloads.clear();
+  } else if (id) {
+    remove(id);
+  } else {
+    const keys = tiles.index("section").getAllKeys(section);
+    keys.onsuccess = () => {
+      for (const key of keys.result) remove(key);
+    };
+  }
+
+  // Invalidate downloads already in flight, including those in other tabs.
+  for (const affected of section ? [section] : Object.keys(tileCacheSections)) {
+    const current = revisions.get(affected);
+    current.onsuccess = () =>
+      revisions.put((current.result ?? 0) + 1, affected);
+  }
+  await done;
+}
+
+async function readTile(section: TileCacheSection, id: string) {
+  const db = await openCache();
+  const transaction = db.transaction(["payloads", "revisions"]);
+  const [blob, revision] = await Promise.all([
+    resultOf<Blob | undefined>(transaction.objectStore("payloads").get(id)),
+    resultOf<number | undefined>(
+      transaction.objectStore("revisions").get(section),
+    ),
+  ]);
+  return { blob, revision };
+}
+
+async function storeTile(tile: CachedTile, blob: Blob, revision?: number) {
+  const db = await openCache();
+  const transaction = db.transaction(
+    ["tiles", "payloads", "revisions"],
+    "readwrite",
+  );
+  const done = committed(transaction);
+  const current = transaction.objectStore("revisions").get(tile.section);
+  current.onsuccess = () => {
+    if (current.result !== revision) return;
+    transaction.objectStore("tiles").put(tile);
+    transaction.objectStore("payloads").put(blob, tile.id);
+  };
+  await done;
+}
+
+export async function loadCachedTile<T>(
+  section: TileCacheSection,
+  coordinates: string,
+  download: () => Promise<Blob>,
+  decode: (blob: Blob) => Promise<T>,
+  signal?: AbortSignal,
+) {
+  signal?.throwIfAborted();
+  const id = `${section}:${coordinates}`;
+  const cached = await readTile(section, id).catch(() => undefined);
+  signal?.throwIfAborted();
+  if (cached?.blob) {
+    try {
+      const decoded = await decode(cached.blob);
+      signal?.throwIfAborted();
+      return decoded;
+    } catch {
+      signal?.throwIfAborted();
+    }
+  }
+  const blob = await download();
+  signal?.throwIfAborted();
+  const decoded = await decode(blob);
+  signal?.throwIfAborted();
+  if (cached) {
+    // The 2D worker is terminated after replying, so commit before it returns.
+    await storeTile(
+      { id, section, coordinates, bytes: blob.size, savedAt: Date.now() },
+      blob,
+      cached.revision,
+    ).catch(() => undefined);
+  }
+  signal?.throwIfAborted();
+  return decoded;
+}

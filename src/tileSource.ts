@@ -1,5 +1,6 @@
 import { VectorTile } from "@mapbox/vector-tile";
 import { PbfReader } from "pbf";
+import { loadCachedTile } from "./tileCache";
 
 interface Point {
   x: number;
@@ -18,23 +19,31 @@ export async function fetchTile(
 ) {
   const size = 2 ** zoom;
   const wrappedX = ((x % size) + size) % size;
-  const url = `${tileEndpoint}/${zoom}/${wrappedX}/${y}.pbf`;
-  const timeout = AbortSignal.timeout(12_000);
-  const response = await fetch(url, {
-    signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
-  });
-  if (!response.ok) throw new Error("Map data is temporarily unavailable.");
+  const coordinates = `${zoom}/${wrappedX}/${y}`;
+  return loadCachedTile(
+    "vector",
+    coordinates,
+    async () => {
+      const timeout = AbortSignal.timeout(12_000);
+      const response = await fetch(`${tileEndpoint}/${coordinates}.pbf`, {
+        signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+      });
+      if (!response.ok) throw new Error("Map data is temporarily unavailable.");
+      return response.blob();
+    },
+    decodeTile,
+    signal,
+  );
+}
 
-  let bytes = new Uint8Array(await response.arrayBuffer());
+async function decodeTile(blob: Blob) {
+  let bytes = new Uint8Array(await blob.arrayBuffer());
   // Fetch ordinarily decodes Content-Encoding, but some tile mirrors serve
   // compressed files without the header.
   if (bytes[0] === 0x1f && bytes[1] === 0x8b) {
-    const stream = new Blob([bytes])
-      .stream()
-      .pipeThrough(new DecompressionStream("gzip"));
+    const stream = blob.stream().pipeThrough(new DecompressionStream("gzip"));
     bytes = new Uint8Array(await new Response(stream).arrayBuffer());
   }
-  signal?.throwIfAborted();
   return new VectorTile(new PbfReader(bytes));
 }
 
