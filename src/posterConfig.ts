@@ -9,6 +9,7 @@ import {
   minimumZoom,
 } from "./mapView";
 import { formats, themes } from "./palette";
+import { type PrintLayout, printLayouts } from "./printLayouts";
 import { maximumReliefPitch } from "./reliefProjection";
 import {
   type Camera,
@@ -23,6 +24,7 @@ export type PosterConfig = {
   theme: number;
   format: number;
   template: Template;
+  disabledDetails: PrintLayout[];
   landscape: boolean;
   camera: Camera;
   orbiting: boolean;
@@ -40,6 +42,7 @@ export const defaultPoster: PosterConfig = {
   theme: 0,
   format: 0,
   template: "Gallery",
+  disabledDetails: [],
   landscape: false,
   camera: homeCamera,
   orbiting: true,
@@ -102,6 +105,9 @@ export function readPosterConfig(params: URLSearchParams): PosterConfig {
     template:
       templates.find((entry) => entry === params.get("template")) ??
       defaultPoster.template,
+    disabledDetails: printLayouts.filter((name) =>
+      params.get("plain")?.split(",").includes(name),
+    ),
     landscape: params.get("landscape") === "1",
     camera: {
       bearing:
@@ -160,6 +166,7 @@ export function writePosterConfig(
         : formats[config.format].name,
     template:
       config.template === defaultPoster.template ? undefined : config.template,
+    plain: config.disabledDetails.join(",") || undefined,
     landscape: config.landscape ? 1 : undefined,
     bearing: camera.bearing === homeCamera.bearing ? undefined : camera.bearing,
     pitch: camera.pitch === homeCamera.pitch ? undefined : camera.pitch,

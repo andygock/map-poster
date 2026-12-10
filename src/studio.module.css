@@ -799,3 +799,14 @@
   color: var(--muted);
   text-underline-offset: 2px;
 }
+
+.layoutDetail {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+  font-size: 12px;
+}
+.layoutDetail input {
+  accent-color: var(--ink);
+}

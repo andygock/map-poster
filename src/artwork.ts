@@ -1,19 +1,33 @@
 import type { Theme } from "./palette";
 
+import {
+  isPrintLayout,
+  type MapBox,
+  printDesign,
+  printLayouts,
+} from "./printLayouts";
+
+export type { MapBox } from "./printLayouts";
+
 export const templates = [
   "Gallery",
   "Cityline",
   "Editorial",
   "Masthead",
+  ...printLayouts,
 ] as const;
 export type Template = (typeof templates)[number];
-export type MapBox = { x: number; y: number; width: number; height: number };
 export const printMargin = 38;
 export const minorRoadWidth = 0.48;
 export const mainRoadWidth = 0.92;
 
 /** All coordinates are on a 600-unit sheet. Use the same crop for input, drawing and export. */
-export function artworkBox(height: number, template: Template): MapBox {
+export function artworkBox(
+  height: number,
+  template: Template,
+  detail = true,
+): MapBox {
+  if (isPrintLayout(template)) return printDesign(template, height, detail).box;
   const s = Math.min(1, height / 600);
   switch (template) {
     case "Gallery": {

@@ -1,4 +1,5 @@
 import { artworkBox, printPalette } from "./artwork";
+import { isPrintLayout, layoutDetails } from "./printLayouts";
 import { setPrintResolution } from "./printResolution";
 import { maximumReliefPitch, reliefPan } from "./reliefProjection";
 import {
@@ -48,6 +49,7 @@ export default function App() {
     theme,
     format,
     template,
+    disabledDetails,
     landscape,
     camera,
     orbiting,
@@ -74,7 +76,9 @@ export default function App() {
     size = landscape ? { ...stock, w: stock.h, h: stock.w } : stock;
   const orientation =
     size.w === size.h ? "Square" : size.w > size.h ? "Landscape" : "Portrait";
-  const box = artworkBox((600 * size.h) / size.w, template);
+  const detail =
+    !isPrintLayout(template) || !disabledDetails.includes(template);
+  const box = artworkBox((600 * size.h) / size.w, template, detail);
   // Convert sheet-space ink widths into the currently loaded geometry's units.
   // Increase separation gently at street level, where fewer roads share the sheet.
   const closeDetail = Math.max(1, zoom ** 0.24);
@@ -324,6 +328,23 @@ export default function App() {
               value={template}
               onChange={(next) => setField("template", next)}
             />
+            {isPrintLayout(template) && (
+              <label className={styles.layoutDetail}>
+                <input
+                  type="checkbox"
+                  checked={detail}
+                  onChange={({ currentTarget }) => {
+                    const enabled = currentTarget.checked;
+                    setField("disabledDetails", (current) =>
+                      enabled
+                        ? current.filter((name) => name !== template)
+                        : [...current, template],
+                    );
+                  }}
+                />
+                {layoutDetails[template]}
+              </label>
+            )}
           </section>
           <section>
             <h2>
@@ -451,6 +472,7 @@ export default function App() {
               >
                 <Poster
                   template={template}
+                  detail={detail}
                   box={box}
                   angled={angled}
                   relief={buildings.image}

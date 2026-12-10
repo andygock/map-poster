@@ -8,7 +8,9 @@ import {
 } from "./artwork";
 import { GroundPreview } from "./GroundPreview";
 import type { City, MapGeometry } from "./maps";
+import { PrintLettering } from "./PrintLettering";
 import type { Theme } from "./palette";
+import { isPrintLayout, printDesign } from "./printLayouts";
 import type { Camera } from "./useBuildingView";
 
 export function coordinates(c: City) {
@@ -52,6 +54,7 @@ function Streets({
 
 type Props = {
   template: Template;
+  detail: boolean;
   box: MapBox;
   raster?: string;
   inkScale: number;
@@ -73,6 +76,7 @@ type Props = {
 export function Poster({
   box,
   template,
+  detail,
   raster,
   inkScale,
   relief,
@@ -96,6 +100,22 @@ export function Poster({
   const letteringScale = Math.min(1, height / 600);
   const right = 600 / letteringScale - printMargin;
   const [lat, lon] = coordinates(centre);
+  const design = isPrintLayout(template)
+    ? printDesign(template, height, detail)
+    : undefined;
+  const location = [city.country, lat, lon].filter(Boolean).join("  ·  ");
+  const [captionWidth, locationWidth] = useMemo(() => {
+    const ctx = document.createElement("canvas").getContext("2d");
+    if (!ctx)
+      return [Math.max(1, caption.length), Math.max(1, location.length)];
+    ctx.font = "italic 100px Georgia,serif";
+    const italic = ctx.measureText(caption).width;
+    ctx.font = "100px Georgia,serif";
+    return [
+      Math.max(1, italic, ctx.measureText(caption).width) / 100,
+      Math.max(1, ctx.measureText(location).width) / 100,
+    ];
+  }, [caption, location]);
   // Reserve the right-hand column for coordinates, even for wide or non-Latin titles.
   const titleSize = useMemo(() => {
     const ctx = document.createElement("canvas").getContext("2d");
@@ -122,6 +142,11 @@ export function Poster({
         (https://www.openstreetmap.org/copyright), © OpenMapTiles, OpenFreeMap.
       </metadata>
       <defs>
+        {design?.path && (
+          <clipPath id="poster-map-window">
+            <path d={design.path} transform={`translate(${box.x} ${box.y})`} />
+          </clipPath>
+        )}
         <linearGradient
           id="paper-transition"
           x1="0"
@@ -147,7 +172,7 @@ export function Poster({
           />
         </g>
       )}
-      <g>
+      <g clipPath={design?.path ? "url(#poster-map-window)" : undefined}>
         <rect
           x={box.x}
           y={mapTop}
@@ -213,6 +238,19 @@ export function Poster({
           fill="none"
           stroke={t.ink}
           strokeWidth=".7"
+        />
+      )}
+      {design && isPrintLayout(template) && (
+        <PrintLettering
+          layout={template}
+          design={design}
+          height={height}
+          detail={detail}
+          theme={t}
+          caption={caption}
+          location={location}
+          captionWidth={captionWidth}
+          locationWidth={locationWidth}
         />
       )}
       {template === "Editorial" && (
