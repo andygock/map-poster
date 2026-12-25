@@ -2,6 +2,7 @@ import {
   ArrowDownToLine,
   Check,
   ChevronDown,
+  CodeXml,
   Crosshair,
   Database,
   Globe2,
@@ -487,7 +488,7 @@ export default function App() {
             ))}
           <Link
             href={`/cache${studioLocation.search}`}
-            className={styles.cacheTrigger}
+            className={styles.headerLink}
             aria-label="Manage cached data"
             title="Manage cached data"
             onClick={() => {
@@ -504,6 +505,17 @@ export default function App() {
             <Database size={16} />
             <span>Cache</span>
           </Link>
+          <a
+            className={styles.headerLink}
+            href="https://github.com/andygock/map-poster"
+            target="_blank"
+            rel="noreferrer"
+            aria-label="Map-Poster on GitHub"
+            title="Map-Poster on GitHub"
+          >
+            <CodeXml size={16} />
+            <span>GitHub</span>
+          </a>
           <button
             type="button"
             className={styles.export}
